@@ -1,6 +1,6 @@
 # AtlasGraph
 
-[中文](README.md) · [Illustrated manual](docs/07-user-guide/01-manual.md) · [Docker deployment](docs/07-user-guide/02-web.md) · [Android](docs/07-user-guide/04-android.md) · [Documentation](docs/README.md)
+[中文](README.md) · [Illustrated manual](docs/07-user-guide/01-manual.md) · [Docker deployment](docs/07-user-guide/02-web.md) · [Android](docs/07-user-guide/04-android.md) · [Documentation](docs/README.md) · [GitCode mirror](https://gitcode.com/qq_29183811/AtlasGraph)
 
 AtlasGraph connects to graph databases, renders relationships and lets you inspect and edit graph data. Run the desktop client to work with local databases, or deploy the Web service to share a Neo4j graph with a team.
 
@@ -11,7 +11,7 @@ AtlasGraph connects to graph databases, renders relationships and lets you inspe
 | Desktop | Neo4j, Ladybug or Kuzu | Cypher, visual editing, database selection and local read-only access |
 | Web viewer | Server-configured Neo4j | Anonymous access to preset queries, search, expansion, label counts and downloads |
 | Web login | Server-configured Neo4j | Individual database credentials and database-enforced privileges |
-| Android | [Setup and test coverage](docs/07-user-guide/04-android.md) | Touch controls in the browser and an experimental ARM64 client build for Neo4j |
+| Android | [Setup and test coverage](docs/07-user-guide/04-android.md) | Browser touch controls and an experimental ARM64 Neo4j client, both tested on an Android 17 tablet |
 
 ## Try the demo
 
