@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { desktopMatrix } from "../scripts/collect-bundles.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -69,4 +70,16 @@ test("zero bytes, partial uploads, absent digests and malformed SHA-256 are reje
     assert.match(run({ ...draft, assets }).stderr, /Incomplete upload|invalid SHA-256/);
   }
   assert.ok(!existsSync(sums));
+});
+
+test("draft recovery schedules only missing or incomplete desktop groups", t => {
+  const { draft } = fixture(t);
+  assert.equal(desktopMatrix().length, 21);
+  assert.deepEqual(desktopMatrix(draft.assets), []);
+  const missing = draft.assets.filter(a => a.name !== "AtlasGraph-standalone-kuzu-windows-x86_64.exe");
+  assert.deepEqual(desktopMatrix(missing), [{ platform:"windows-latest", features:"kuzu" }]);
+  missing.find(a => a.name.endsWith("_arm64_en-US.msi")).digest = "";
+  assert.deepEqual(desktopMatrix(missing), [
+    { platform:"windows-latest", features:"kuzu" }, { platform:"windows-11-arm", features:"neo4j" }
+  ]);
 });

@@ -49,14 +49,22 @@ function plan(platform, features) {
   return files;
 }
 
-export function desktopNames() {
-  const names = [];
+// A partially uploaded variant must be rebuilt as a single group. Windows
+// ARM64 only supports Neo4j because both embedded engines assume AMD64 on MSVC.
+export function desktopMatrix(assets = []) {
+  const ready = new Set(assets.filter(a => a.state === "uploaded" && a.size > 0 &&
+    /^sha256:[a-f0-9]{64}$/i.test(a.digest)).map(a => a.name));
+  const jobs = [];
   for (const platform of ["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-11-arm"]) {
     for (const features of platform === "windows-11-arm" ? ["neo4j"] : variants) {
-      for (const [, name] of plan(platform, features)) names.push(name);
+      if (plan(platform, features).some(([, name]) => !ready.has(name))) jobs.push({ platform, features });
     }
   }
-  return names;
+  return jobs;
+}
+
+export function desktopNames() {
+  return desktopMatrix().flatMap(({platform, features}) => plan(platform, features).map(([, name]) => name));
 }
 
 function checkFile(file) {

@@ -3,15 +3,25 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      resume_tag:
+        description: Existing draft tag to resume from master, e.g. v0.2.0
+        type: string
+        required: false
+env:
+  RELEASE_TAG: ${{ inputs.resume_tag || github.ref_name }}
 
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.resume_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   prepare:
+    outputs:
+      desktop: ${{ steps.plan.outputs.desktop }}
+      commit: ${{ steps.source.outputs.commit }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -22,24 +32,54 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - name: Verify tag, versions and resources
+      - name: Plan desktop jobs, preserving complete groups on draft recovery
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME: ${{ inputs.resume_tag }}
         run: |
-          [[ "$GITHUB_REF_TYPE" = tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$RESUME" ]]; then
+            [[ "$GITHUB_REF" = refs/heads/master ]]
+            gh release view "$RELEASE_TAG" --json isDraft,assets,tagName > "$RUNNER_TEMP/draft.json"
+          else
+            [[ "$GITHUB_REF_TYPE" = tag ]]
+          fi
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readFileSync } from 'node:fs';
+          import { desktopMatrix, version } from './scripts/collect-bundles.mjs';
+          const { RESUME, RUNNER_TEMP } = process.env;
+          const draft = RESUME ? JSON.parse(readFileSync(RUNNER_TEMP + '/draft.json')) : null;
+          if (RESUME && (!draft?.isDraft || draft.tagName !== RESUME || RESUME !== 'v' + version)) {
+            throw Error('Recovery requires an existing draft of the current project version');
+          }
+          console.log('desktop=' + JSON.stringify(desktopMatrix(draft?.assets)));
+          NODE
+      - uses: actions/checkout@v7
+        if: inputs.resume_tag != ''
+        with:
+          ref: refs/tags/${{ inputs.resume_tag }}
+          persist-credentials: false
+      - name: Verify tagged source, versions and resources
+        id: source
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           node -e '
-            const version = process.env.GITHUB_REF_NAME.slice(1);
+            const version = process.env.RELEASE_TAG.slice(1);
             for (const file of ["./package.json", "./package-lock.json", "./src-tauri/tauri.conf.json"]) {
               if (require(file).version !== version) throw Error(file + " version mismatch");
             }
           '
-          grep -Fx "version = \"${GITHUB_REF_NAME#v}\"" src-tauri/Cargo.toml
+          grep -Fx "version = \"${RELEASE_TAG#v}\"" src-tauri/Cargo.toml
           npm ci
           npm test
           node scripts/app-icons.mjs --check
       - name: Prepare draft and deployment archive
+        if: inputs.resume_tag == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$RELEASE_TAG
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft -q .isDraft)" = true
           else
@@ -51,18 +91,16 @@ jobs:
 
   desktop:
     needs: prepare
+    if: needs.prepare.outputs.desktop != '[]'
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos-latest, ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
-        features: [neo4j, kuzu, lbug, 'neo4j,kuzu', 'neo4j,lbug']
-        include:
-          # Embedded C++ engines assume AMD64 under MSVC.
-          - platform: windows-11-arm
-            features: neo4j
-    runs-on: ${{ matrix.platform }}
+        include: ${{ fromJSON(needs.prepare.outputs.desktop) }}
+    # MSVC 19.52 fails to deduce constrained lambda return types in the
+    # embedded engines. Pin these builds to Visual Studio 2022 (MSVC 19.44).
+    runs-on: ${{ matrix.platform == 'windows-latest' && matrix.features != 'neo4j' && 'windows-2022' || matrix.platform }}
     timeout-minutes: 155
     env:
       FEATURES: ${{ matrix.features }}
@@ -71,6 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -102,7 +141,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
+        run: gh release upload "$RELEASE_TAG" release-assets/* --clobber
 
   android:
     needs: prepare
@@ -111,6 +150,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -140,13 +180,17 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [desktop, android]
+    needs: [prepare, desktop, android]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.android.result == 'success' &&
+          (needs.desktop.result == 'success' || needs.prepare.outputs.desktop == '[]') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.prepare.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -155,7 +199,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$RELEASE_TAG
           gh release view "$tag" --json assets,isDraft,tagName > assets.json
           node scripts/check-release.mjs "$tag" assets.json
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"

@@ -83,6 +83,12 @@ gh release upload "$tag" "$APK_DIR/AtlasGraph-neo4j_${version}_arm64-v8a.apk" \
 
 5. 工作流核对 53 个桌面文件、1 份 Web ZIP、2 个 APK 的完整名称、上传状态、大小和 GitHub SHA-256 摘要。再次下载两个 APK，验证包名、架构、签名、校验和与对齐。全部通过后上传 `SHA256SUMS` 并发布。如果签名包上传较晚，在上传完成后重新运行失败的任务即可。已公开的不可变版本需要通过新版本修正。
 
+### 恢复未完成的草稿
+
+常规网络错误可直接重跑失败的作业。若是托管环境更新后发生兼容性问题，修复主分支上的工作流并验证后，可用 `gh workflow run release.yml --ref master -f resume_tag=v0.2.0` 恢复**尚未发布**的对应版本。主分支版本号、草稿和标签必须一致。该命令只适用于 Web ZIP 已上传的情况。
+
+恢复任务按草稿中的实际文件名、大小、上传状态和摘要识别缺失的平台组合，保留完整的桌面组合，重新编译缺少文件的组合并再次验证 Android 构建。构建从指定标签读取源码，所有任务固定到该提交。发布前仍要通过完整资产和签名检查。Windows x64 的嵌入式版本固定使用 [Windows Server 2022 构建镜像](https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md)，以避开 MSVC 19.52 处理引擎模板返回类型时的 C3779 错误。
+
 ---
 
 - [Android 使用说明](04-android.md)
