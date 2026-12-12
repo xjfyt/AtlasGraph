@@ -680,3 +680,12 @@ button:disabled { cursor: not-allowed; opacity: .65; }
       env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
   }
 }
+
+.demo-links { display:flex; gap:18px; margin-top:10px; }
+.demo-links a, .demo-download { color:var(--accent-text); font-weight:600; text-decoration:none; }
+.demo-links a:hover, .demo-download:hover { text-decoration:underline; }
+.demo-download { flex-shrink:0; padding:6px 10px; background:var(--accent-bg); border-radius:7px; font-size:12px; }
+@media (max-width:480px) {
+  .workspace-header:has(.demo-download) .ml-auto { display:none; }
+  .demo-download { margin-left:auto; padding:5px 7px; }
+}

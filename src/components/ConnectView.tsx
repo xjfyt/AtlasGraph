@@ -35,8 +35,17 @@ export default function ConnectView() {
     </div>}
     <form className="form-section" onSubmit={e => {e.preventDefault(); if (!busy) void handleConnect();}}>
       {viewer ? <div className="viewer-intro">
-        <strong>只读浏览</strong>
-        <p>选择标签或关系查看样本。点击节点查看属性，展开邻居可沿关系继续探索。</p>
+        {import.meta.env.MODE === "demo" ? <>
+          <strong>谁参与了星图？</strong>
+          <p>点「星图」看项目详情，展开邻居找到项目成员。试试搜索林夏，看看她擅长什么。</p>
+          <div className="demo-links">
+            <a href="https://github.com/xjfyt/AtlasGraph/blob/master/docs/07-user-guide/01-manual.md" target="_blank" rel="noopener noreferrer">操作手册 ↗</a>
+            <a href="https://github.com/xjfyt/AtlasGraph" target="_blank" rel="noopener noreferrer">项目源码 ↗</a>
+          </div>
+        </> : <>
+          <strong>只读浏览</strong>
+          <p>选择标签或关系查看样本。点击节点查看属性，展开邻居可沿关系继续探索。</p>
+        </>}
       </div> : !connected && <fieldset disabled={busy}>
         <legend className="form-section-title">{desktop ? "连接参数" : "使用 Neo4j 账号登录"}</legend>
         {dbType === "neo4j" && <Neo4jForm uri={uri} setUri={desktop ? setUri : undefined} user={user} setUser={setUser}

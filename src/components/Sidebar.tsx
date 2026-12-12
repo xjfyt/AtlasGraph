@@ -49,7 +49,7 @@ export default function Sidebar({ children }: SidebarProps) {
   return (
     <>
       <nav className="w-14 min-w-[56px] bg-nav-bg flex flex-col items-center py-4 gap-1 z-20 border-r border-border-primary">
-        <img src="/favicon.png" alt="KG" className="w-9 h-9 mb-4 rounded-lg object-contain bg-white shrink-0" />
+        <img src={import.meta.env.BASE_URL + "favicon.png"} alt="AtlasGraph" className="w-9 h-9 mb-4 rounded-lg object-contain bg-white shrink-0" />
 
         <button className={getNavBtnClass(activeNav === "database")} onClick={() => { setActiveNav("database"); setSidebarCollapsed(false); }} title="查询与连接">
           <IconDatabase className="w-5 h-5 shrink-0" />

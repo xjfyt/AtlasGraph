@@ -1,5 +1,7 @@
 # AtlasGraph
 
+[**在线体验 ↗**](https://xjfyt.github.io/AtlasGraph/) · [GitHub Releases](https://github.com/xjfyt/AtlasGraph/releases/latest)
+
 **知识图谱连接、可视化与编辑工具** · [English](README_EN.md) · [图文操作手册](docs/07-user-guide/01-manual.md) · [Docker 部署](docs/07-user-guide/02-web.md) · [Android](docs/07-user-guide/04-android.md) · [开发文档](docs/README.md) · [GitCode 镜像](https://gitcode.com/qq_29183811/AtlasGraph)
 
 AtlasGraph 可以从一个节点出发，沿关系查找相邻实体，也可以执行 Cypher，查看图、数据表或 JSON。桌面客户端适合连接不同数据库和操作本地文件。Web 服务适合把一份 Neo4j 图谱分享给团队，或者让成员用自己的账号登录。

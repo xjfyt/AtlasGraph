@@ -10,6 +10,10 @@ export type BrowseQuery =
   | {template: "stats"};
 
 export async function command<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (import.meta.env.MODE === "demo") {
+    const { demoCommand } = await import("../demo/team");
+    return demoCommand(name, args) as T;
+  }
   if (isTauri()) return invoke<T>(name, args);
   const { mode, user, password } = useDBStore.getState();
   const headers = new Headers({ "Content-Type": "application/json" });

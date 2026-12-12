@@ -113,7 +113,7 @@ src-tauri/target/release/bundle/
 ```json
 {
   "productName": "AtlasGraph",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "identifier": "com.xjfyt.atlas-graph"
 }
 ```

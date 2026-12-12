@@ -10,6 +10,14 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-demo
+*.keystore
+*.jks
+*.p12
+*.apk
+*.aab
+*.idsig
+*.pass
 *.local
 
 # Editor directories and files

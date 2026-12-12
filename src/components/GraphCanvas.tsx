@@ -62,12 +62,23 @@ function fit(cy: Core, elements = cy.elements()) {
 }
 
 const layouts = { cose: "力导向", breadthfirst: "层次", circle: "环形", grid: "网格" };
-type Layout = keyof typeof layouts;
+type Layout = keyof typeof layouts | "team";
 
 function arrange(cy: Core, layout: Layout) {
   if (!cy.nodes().length) return;
   const options = { animate: false, fit: false };
-  if (layout === "cose" && cy.edges().length) {
+  if (import.meta.env.MODE === "demo" && layout === "team") {
+    // Separate teams, people, projects and skills so the example paths do not cross.
+    const sample: Record<string,[number, number]> = {
+      t:[0,-205], p1:[-215,-56], p2:[0,-56], p3:[215,-56],
+      x:[-150,115], y:[150,115], s1:[-333,128], s2:[0,224], s3:[333,128],
+    };
+    const tall = cy.height() > cy.width();
+    cy.nodes().positions(node => {
+      const [x,y] = sample[node.data("dbId")];
+      return tall ? {x:y, y:x} : {x,y};
+    });
+  } else if (layout === "cose" && cy.edges().length) {
     // Starting from a circle avoids coincident nodes and random jumps after refresh.
     cy.layout({ ...options, name: "circle" }).run();
     cy.layout({
@@ -90,7 +101,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
   callbacks.current = props;
   const canvas = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
-  const [layout, setLayout] = useState<Layout>("cose");
+  const [layout, setLayout] = useState<Layout>(import.meta.env.MODE === "demo" ? "team" : "cose");
   const [searchText, setSearchText] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchMsg, setSearchMsg] = useState("");
@@ -211,6 +222,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
             setLayout(next);
             arrange(graph.current!, next);
           }}>
+            {import.meta.env.MODE === "demo" && <option value="team">团队布局</option>}
             {Object.entries(layouts).map(([name, label]) => (
               <option key={name} value={name} disabled={name === "cose" && large}>{label}</option>
             ))}
