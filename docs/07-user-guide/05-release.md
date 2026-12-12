@@ -6,24 +6,24 @@
 
 ## 1、先选用途和系统
 
-只想看看图谱操作，可以直接访问 [在线体验](https://xjfyt.github.io/AtlasGraph/)。需要连接自己的数据库时，打开 [GitHub Releases](https://github.com/xjfyt/AtlasGraph/releases/latest)，展开 **Assets**。先找引擎名，再核对系统与处理器架构。下文以 v0.2.0 为例。
+只想看看图谱操作，可以直接访问 [在线体验](https://xjfyt.github.io/AtlasGraph/)。需要连接自己的数据库时，打开 [GitHub Releases](https://github.com/xjfyt/AtlasGraph/releases/latest)，展开 **Assets**。先找引擎名，再核对系统与处理器架构。下文以 v0.2.1 为例。
 
 | 用途 | 文件名里的引擎标识 |
 |---|---|
 | 连接 Neo4j，执行 Cypher 和图形编辑 | `neo4j` |
 | 打开本地 Ladybug 或 Kuzu 文件 | `lbug` 或 `kuzu` |
 | 同一客户端可选远程库和一种本地库 | `neo4j_lbug` 或 `neo4j_kuzu` |
-| 把 Neo4j 分享给团队成员 | `AtlasGraph-web_0.2.0.zip`，按 [Web 部署手册](02-web.md) 启动 |
+| 把 Neo4j 分享给团队成员 | `AtlasGraph-web_0.2.1.zip`，按 [Web 部署手册](02-web.md) 启动 |
 
 | 设备 | 文件示例 | 安装方法 |
 |---|---|---|
-| Windows x64 | `AtlasGraph-neo4j_lbug_0.2.0_x64-setup.exe` | 启动安装向导。集中部署可选 `x64_en-US.msi`，免安装版找 `standalone`，需 WebView2 运行时 |
-| Windows ARM64 | `AtlasGraph-neo4j_0.2.0_arm64-setup.exe` | 同上，此架构提供 Neo4j 版 |
-| Apple Silicon，macOS 13.3 及以上 | `AtlasGraph-neo4j_lbug_0.2.0_aarch64.dmg` | 打开磁盘映像，把 AtlasGraph 拖入「应用程序」，推出映像后从应用程序启动 |
-| Debian 或 Ubuntu | `AtlasGraph-neo4j_0.2.0_amd64.deb` | Intel 和 AMD 选 `amd64`，ARM 选 `arm64`，用系统软件安装器打开 |
-| Fedora 等 RPM 系统 | `AtlasGraph-neo4j-0.2.0-1.x86_64.rpm` | 选择 `x86_64` 或 `aarch64`，用系统包管理器安装 |
-| Linux 便携运行 | `AtlasGraph-neo4j_0.2.0_amd64.AppImage` | 选择 `amd64` 或 `aarch64`，在文件属性里允许执行后启动。若缺少 FUSE，优先使用发行版包 |
-| Android 7.0 及以上的 64 位设备 | `AtlasGraph-neo4j_0.2.0_arm64-v8a.apk` | 常见手机和平板选择 ARM64，Intel 模拟器按 ABI 选择 x86_64。查看 [安装与连接](04-android.md) |
+| Windows x64 | `AtlasGraph-neo4j_lbug_0.2.1_x64-setup.exe` | 启动安装向导。集中部署可选 `x64_en-US.msi`，免安装版找 `standalone`，需 WebView2 运行时 |
+| Windows ARM64 | `AtlasGraph-neo4j_0.2.1_arm64-setup.exe` | 同上，此架构提供 Neo4j 版 |
+| Apple Silicon，macOS 13.3 及以上 | `AtlasGraph-neo4j_lbug_0.2.1_aarch64.dmg` | 打开磁盘映像，把 AtlasGraph 拖入「应用程序」，推出映像后从应用程序启动 |
+| Debian 或 Ubuntu | `AtlasGraph-neo4j_0.2.1_amd64.deb` | Intel 和 AMD 选 `amd64`，ARM 选 `arm64`，用系统软件安装器打开 |
+| Fedora 等 RPM 系统 | `AtlasGraph-neo4j-0.2.1-1.x86_64.rpm` | 选择 `x86_64` 或 `aarch64`，用系统包管理器安装 |
+| Linux 便携运行 | `AtlasGraph-neo4j_0.2.1_amd64.AppImage` | 选择 `amd64` 或 `aarch64`，在文件属性里允许执行后启动。若缺少 FUSE，优先使用发行版包 |
+| Android 7.0 及以上的 64 位设备 | `AtlasGraph-neo4j_0.2.1_arm64-v8a.apk` | 常见手机和平板选择 ARM64，Intel 模拟器按 ABI 选择 x86_64。查看 [安装与连接](04-android.md) |
 
 相同平台的不同引擎包使用同一应用标识。更换前先断开连接，备份本地库与重要查询。两个本地引擎依赖冲突，分别构建，不要用不同引擎打开同一文件。新版本启动后在连接面板核对可选引擎，用 `RETURN 1 AS ok` 验证连通性，再打开业务库。
 
@@ -32,14 +32,14 @@
 从同一版本的 Assets 下载 `SHA256SUMS`。将目标文件的 SHA-256 与清单里同名行的 64 位十六进制值逐位核对。不要将自动生成的 Source code 归档当成安装包。哈希不一致时停止安装，并从项目发布页重新下载。
 
 ```powershell
-Get-FileHash .\AtlasGraph-neo4j_0.2.0_x64-setup.exe -Algorithm SHA256
-Select-String -Path .\SHA256SUMS -SimpleMatch 'AtlasGraph-neo4j_0.2.0_x64-setup.exe'
+Get-FileHash .\AtlasGraph-neo4j_0.2.1_x64-setup.exe -Algorithm SHA256
+Select-String -Path .\SHA256SUMS -SimpleMatch 'AtlasGraph-neo4j_0.2.1_x64-setup.exe'
 ```
 
 ```bash
 # macOS
-shasum -a 256 AtlasGraph-neo4j_0.2.0_aarch64.dmg
-grep -F '  AtlasGraph-neo4j_0.2.0_aarch64.dmg' SHA256SUMS
+shasum -a 256 AtlasGraph-neo4j_0.2.1_aarch64.dmg
+grep -F '  AtlasGraph-neo4j_0.2.1_aarch64.dmg' SHA256SUMS
 
 # Linux，在只存放本次下载的目录中执行
 sha256sum --check --ignore-missing SHA256SUMS
@@ -85,7 +85,7 @@ gh release upload "$tag" "$APK_DIR/AtlasGraph-neo4j_${version}_arm64-v8a.apk" \
 
 ### 恢复未完成的草稿
 
-常规网络错误可直接重跑失败的作业。若是托管环境更新后发生兼容性问题，修复主分支上的工作流并验证后，可用 `gh workflow run release.yml --ref master -f resume_tag=v0.2.0` 恢复**尚未发布**的对应版本。主分支版本号、草稿和标签必须一致。该命令只适用于 Web ZIP 已上传的情况。
+常规网络错误可直接重跑失败的作业。若是托管环境更新后发生兼容性问题，修复主分支上的工作流并验证后，可用 `gh workflow run release.yml --ref master -f resume_tag=v0.2.1` 恢复**尚未发布**的对应版本。主分支版本号、草稿和标签必须一致。该命令只适用于 Web ZIP 已上传的情况。
 
 恢复任务按草稿中的实际文件名、大小、上传状态和摘要识别缺失的平台组合，保留完整的桌面组合，重新编译缺少文件的组合并再次验证 Android 构建。构建从指定标签读取源码，所有任务固定到该提交。发布前仍要通过完整资产和签名检查。Windows x64 的嵌入式版本固定使用 [Windows Server 2022 构建镜像](https://github.com/actions/runner-images/blob/main/images/windows/Windows2022-Readme.md)，以避开 MSVC 19.52 处理引擎模板返回类型时的 C3779 错误。
 

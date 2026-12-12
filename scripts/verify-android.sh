@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 file=${1:?Expected a signed AtlasGraph APK}
-tools="$ANDROID_HOME/build-tools/35.0.0"
+tools="$ANDROID_HOME/build-tools/37.0.0"
 version=$(node -p 'require("./package.json").version')
 node tests/android-release.mjs "$file"
 abi=$("$tools/aapt" dump badging "$file" | awk -F"'" '/^native-code:/ {print $2}')

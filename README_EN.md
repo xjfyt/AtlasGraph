@@ -51,7 +51,7 @@ The Web listener binds to loopback by default. Use an HTTPS reverse proxy to sha
 
 ## Desktop
 
-Choose a suitable [release](https://github.com/xjfyt/AtlasGraph/releases) or build the current branch for the latest features. Install Node.js 24, the pinned Rust toolchain and [Tauri prerequisites](docs/02-getting-started/01-build.md). Native embedded engines require CMake, Clang and a C++ toolchain.
+Choose a suitable [release](https://github.com/xjfyt/AtlasGraph/releases) or build the current branch for the latest features. Install Node.js 26 LTS, the pinned Rust toolchain and [Tauri prerequisites](docs/02-getting-started/01-build.md). Native embedded engines require CMake, Clang and a C++ toolchain.
 
 ```bash
 npm ci

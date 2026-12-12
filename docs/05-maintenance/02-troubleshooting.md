@@ -77,7 +77,7 @@ PNG 导出需要图中有节点。CSV 与 JSON 只保存已加载结果，不会
 
 | 现象 | 检查项 |
 |------|-------|
-| Vite 或 Node 测试启动报错 | 使用 Node.js 24，分别运行 `npm ci` 与 `npm --prefix web ci` |
+| Vite 或 Node 测试启动报错 | 使用 Node.js 26 LTS，分别运行 `npm ci` 与 `npm --prefix web ci` |
 | `kuzu` 与 `lbug` 同时启用 | 编辑 `atlasConfig.features`，二选一。直接使用 Cargo 时记得加 `--no-default-features` |
 | 本地引擎首次编译很慢 | 查看 CMake 编译日志，确认 C++ 工具链可用。仅验证 Neo4j 时可单独启用 `neo4j` |
 | `cmake: command not found`、`link.exe` 缺失 | 按[环境准备与编译指南](../02-getting-started/01-build.md)安装平台依赖 |

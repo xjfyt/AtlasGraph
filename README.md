@@ -49,7 +49,7 @@ docker compose -f compose.demo.yaml down
 
 从 [Releases](https://github.com/xjfyt/AtlasGraph/releases) 选择与系统和数据库匹配的版本。见[下载、安装与校验](docs/07-user-guide/05-release.md)。只连接远程库时选 `neo4j`，使用本地数据库时按需选择 `lbug` 或 `kuzu`。
 
-源码构建建议使用 Node.js 24、仓库指定的 Rust 1.95.0 和 [Tauri 系统依赖](docs/02-getting-started/01-build.md)。嵌入式引擎还需要 CMake、C++ 工具链和 Clang。
+源码构建建议使用 Node.js 26 LTS、仓库指定的 Rust 1.100.1 和 [Tauri 系统依赖](docs/02-getting-started/01-build.md)。嵌入式引擎还需要 CMake、C++ 工具链和 Clang。
 
 ```bash
 npm ci

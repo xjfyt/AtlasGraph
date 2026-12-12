@@ -33,11 +33,13 @@ export default defineConfig(async () => ({
   },
   build: {
     chunkSizeWarningLimit: 600,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          vendor: ["react", "react-dom", "lucide-react"],
-          graph: ["cytoscape"]
+        codeSplitting: {
+          groups: [
+            { name: "vendor", test: /[\\/]node_modules[\\/](react|react-dom|scheduler|lucide-react)[\\/]/ },
+            { name: "graph", test: /[\\/]node_modules[\\/]cytoscape[\\/]/ },
+          ],
         }
       }
     }

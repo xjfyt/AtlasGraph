@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim AS ui
+FROM node:26-bookworm-slim AS ui
 WORKDIR /app
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund --maxsockets=5
@@ -7,10 +7,10 @@ COPY public/ public/
 COPY src/ src/
 RUN npm run build
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app/web
 COPY web/package*.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --prefer-offline --no-audit --no-fund --maxsockets=5
 COPY web/*.mjs ./
 COPY --from=ui /app/dist /app/dist
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080

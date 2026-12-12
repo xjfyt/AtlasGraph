@@ -19,7 +19,7 @@ kuzu = ["dep:kuzu"]             # Kuzu 嵌入式驱动
 ```toml
 [dependencies]
 neo4rs = { version = "=0.9.0-rc.12", optional = true }
-lbug = { version = "0.15.3", optional = true }
+lbug = { version = "0.16.1", optional = true }
 kuzu = { version = "0.11.3", optional = true }
 ```
 
@@ -130,7 +130,7 @@ async fn get_supported_dbs() -> Result<Vec<String>, String> {
 | Crate | 版本 | 说明 |
 |-------|------|------|
 | `neo4rs` | 0.9.0-rc.12 | Neo4j Bolt 协议客户端 |
-| `lbug` | 0.15.3 | Ladybug 嵌入式图数据库 |
+| `lbug` | 0.16.1 | Ladybug 嵌入式图数据库 |
 | `kuzu` | 0.11.3 | Kuzu 嵌入式图数据库 |
 
 `Cargo.toml` 定义版本要求，`Cargo.lock` 记录实际解析结果。`neo4rs` 使用精确版本约束，升级驱动前请运行[真实数据库集成测试](../../03-database-engines/02-neo4j.md)。

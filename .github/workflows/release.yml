@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
       - name: Plan desktop jobs, preserving complete groups on draft recovery
         id: plan
         env:
@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - name: Install desktop build dependencies
         if: startsWith(matrix.platform, 'ubuntu')
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
       - uses: actions/setup-java@v6
         with:
@@ -163,7 +163,7 @@ jobs:
       - name: Build both Android ABIs in release mode
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "build-tools;34.0.0" "ndk;29.0.14206865"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "build-tools;37.0.0" "ndk;29.0.14206865"
           rustup target add aarch64-linux-android x86_64-linux-android
           npm ci
           npm run tauri -- android init --ci --skip-targets-install
@@ -194,7 +194,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
       - name: Verify release inventory, offline-signed APKs and checksums
         env:
           GH_TOKEN: ${{ github.token }}
@@ -202,7 +202,7 @@ jobs:
           tag=$RELEASE_TAG
           gh release view "$tag" --json assets,isDraft,tagName > assets.json
           node scripts/check-release.mjs "$tag" assets.json
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
           gh release download "$tag" --pattern '*.apk'
           for apk in *.apk; do bash scripts/verify-android.sh "$apk"; done
           sha256sum --check --ignore-missing SHA256SUMS

@@ -55,10 +55,10 @@ adb -d reverse --remove tcp:18085
 
 打开 [GitHub Releases](https://github.com/xjfyt/AtlasGraph/releases/latest)，选择 **Assets**。安装前按[发布手册](05-release.md)校验文件。Android 7.0（API 24）及以上还需设备和系统支持相应 64 位架构。建议保持 Android System WebView 为更新版本。
 
-| 系统 ABI | v0.2.0 的下载文件 |
+| 系统 ABI | v0.2.1 的下载文件 |
 |---|---|
-| `arm64-v8a`，常见手机、平板 | `AtlasGraph-neo4j_0.2.0_arm64-v8a.apk` |
-| `x86_64`，部分模拟器和 Intel 设备 | `AtlasGraph-neo4j_0.2.0_x86_64.apk` |
+| `arm64-v8a`，常见手机、平板 | `AtlasGraph-neo4j_0.2.1_arm64-v8a.apk` |
+| `x86_64`，部分模拟器和 Intel 设备 | `AtlasGraph-neo4j_0.2.1_x86_64.apk` |
 
 **体积对比**　同一台 ARM64 平板所用的旧调试 APK 为 157,045,329 字节，v0.2.0 签名包为 9,185,606 字节（8.76 MiB），减少 94.15%。x86_64 签名包为 10,172,739 字节（9.70 MiB）。这是下载文件的大小，系统安装后还会产生数据和缓存。旧调试包本身也只含 ARM64，主要差异来自发布模式去掉了原生调试符号，另有 R8 优化和资源压缩。
 
@@ -69,7 +69,7 @@ adb -d reverse --remove tcp:18085
 
 ```bash
 adb -d shell getprop ro.product.cpu.abilist
-apksigner verify --verbose --print-certs AtlasGraph-neo4j_0.2.0_arm64-v8a.apk
+apksigner verify --verbose --print-certs AtlasGraph-neo4j_0.2.1_arm64-v8a.apk
 ```
 
 正式签名证书的 SHA-256 指纹如下，比较时可忽略冒号和大小写。
@@ -132,13 +132,13 @@ adb -d reverse --remove tcp:17688
 
 ## 6、从源码构建和验证
 
-先安装 [桌面开发环境](../02-getting-started/01-build.md)，再安装 JDK 17、Android SDK Platform 36、Platform-Tools、Build-Tools 34.0.0 和 35.0.0、NDK 29.0.14206865。下例适用于 macOS，按安装位置调整 SDK 目录。
+先安装 [桌面开发环境](../02-getting-started/01-build.md)，再安装 JDK 17、Android SDK Platform 36 和 37.0、Platform-Tools、Build-Tools 36.0.0 和 37.0.0、NDK 29.0.14206865。下例适用于 macOS，按安装位置调整 SDK 目录。
 
 ```bash
 export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
-export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/37.0.0:$PATH"
 npm ci
 rustup target add aarch64-linux-android x86_64-linux-android
 npm run tauri -- android init --ci --skip-targets-install
@@ -156,7 +156,7 @@ done
 
 本检查覆盖应用标识、版本、非调试配置、单一 ABI、原生库符号以及 [16 KiB ZIP 和 ELF 对齐](https://developer.android.com/guide/practices/page-sizes)。对齐检查不能代替在 16 KiB 系统上运行。
 
-官方维护者在本地配置 `ANDROID_KEYSTORE` 和 `ANDROID_PASSWORD_FILE`，分别指向仓库外的密钥库和受保护的密码文件，密钥别名为 `atlasgraph`。用 `bash scripts/sign-android.sh "$APK_DIR"` 签署两个文件，输出目录须为绝对路径。脚本会用 [apksigner](https://developer.android.com/tools/apksigner) 校验签名并比对上方项目证书。私钥及密码需分开备份，禁止提交或打包。自行分发的派生版本请使用自己的应用标识和签名。
+官方维护者在本地配置 `ANDROID_KEYSTORE` 和 `ANDROID_PASSWORD_FILE`，分别指向仓库外的密钥库和受保护的密码文件，密钥别名为 `atlasgraph`。用 `bash scripts/sign-android.sh "$APK_DIR"` 签署两个文件，输出目录须为绝对路径。若从隔离的构建副本签名，可将其 `app/build/outputs/apk` 的绝对路径作为第二个参数。脚本会用 [apksigner](https://developer.android.com/tools/apksigner) 校验签名并比对上方项目证书。私钥及密码需分开备份，禁止提交或打包。自行分发的派生版本请使用自己的应用标识和签名。
 
 ---
 

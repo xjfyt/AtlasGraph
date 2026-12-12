@@ -1,6 +1,6 @@
 [package]
 name = "atlas-graph"
-version = "0.2.0"
+version = "0.2.1"
 description = "一个知识图谱可视化工具"
 authors = ["wxj"]
 edition = "2021"
@@ -15,23 +15,25 @@ name = "tauri_app_lib"
 crate-type = ["rlib", "cdylib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["full"] }
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-opener = "2.7.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["full"] }
+# 0.8.1 decodes negative Bolt tiny integers as unsigned and breaks reverse paths.
 neo4rs = { version = "=0.9.0-rc.12", optional = true }
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
-lbug = { version = "0.15.3", optional = true }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-fs = "2.8.0"
+# Last release using storage format 40, shared with existing AtlasGraph files.
+lbug = { version = "=0.16.1", optional = true }
 kuzu = { version = "0.11.3", optional = true }
-thiserror = "2.0.18"
+thiserror = "2.0.21"
 
 [target.'cfg(target_os = "android")'.dependencies]
-# neo4rs needs the application's class loader to verify encrypted Bolt connections.
+# Initialize the same verifier used by neo4rs. Wry and verifier 0.6 both use JNI 0.21.
 rustls-platform-verifier = "0.6.2"
 
 [features]

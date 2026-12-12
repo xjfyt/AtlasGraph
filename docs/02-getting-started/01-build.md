@@ -13,7 +13,7 @@
 
 ### （1）Node.js
 
-推荐使用 **Node.js 24**，与 Docker 构建镜像统一。若使用 Node.js 22，请至少使用 22.12。旧版 Node.js 18 无法运行当前 Vite 及测试脚本。
+推荐使用 **Node.js 26 LTS**，与 Docker 构建镜像统一。如已安装 nvm，可在根目录运行 `nvm install` 和 `nvm use` 读取 `.nvmrc`。Node.js 24 也通过前端构建测试。升级后需重新运行 `npm ci` 和 `npm --prefix web ci`。
 
 ```bash
 # 验证版本
@@ -25,13 +25,13 @@ npm --version
 
 ### （2）Rust 与 Cargo（仅桌面端）
 
-项目固定使用 Rust **1.95.0**（见 `rust-toolchain.toml`）。安装 rustup 后会自动拉取指定版本：
+项目固定使用 Rust **1.100.1**（见 `rust-toolchain.toml`）。安装 rustup 后会自动拉取指定版本：
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # 验证版本
-rustc --version   # 应为 1.95.0
+rustc --version   # 应为 1.100.1
 cargo --version
 ```
 
