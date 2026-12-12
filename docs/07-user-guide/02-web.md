@@ -52,7 +52,7 @@ curl -fsS -X POST http://127.0.0.1:18080/api/get_schema_stats \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-依次核对 `status=ok`、`mode=viewer`、`total_nodes=9` 和 `total_edges=12`。第一条只判断 Web 进程是否响应。第三条会实际访问 Neo4j。打开 [本机演示](http://127.0.0.1:18080/) 后，页面应能显示关系网络。
+依次核对 `status=ok`、`mode=viewer`、`total_nodes=9` 和 `total_edges=12`。第一条只判断 Web 进程是否响应。第三条会实际访问 Neo4j。演示库还通过容器内部的 HTTP 接口登录并执行 `RETURN 1`，只有查询返回预期值时，Compose 才会启动 `seed`。它使用镜像自带的 `wget` 和 `jq`，无需向宿主机开放 7474 端口。打开 [本机演示](http://127.0.0.1:18080/) 后，页面应能显示关系网络。
 
 ![演示库中的四类实体与四种关系](images/overview.png)
 

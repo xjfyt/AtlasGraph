@@ -24,7 +24,19 @@ services:
     volumes:
       - demo-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#*/}\" 'RETURN 1' >/dev/null"]
+      # Run a real query without starting another JVM every ten seconds.
+      # Keep the HTTP auth header out of arguments, logs and persistent storage.
+      test:
+        - CMD-SHELL
+        - |
+          config=$$(mktemp /dev/shm/atlas-health.XXXXXX) || exit 1
+          trap 'rm -f "$$config"' EXIT
+          printf 'header = Authorization: Basic %s\n' "$$(printf 'neo4j:%s' "$${NEO4J_AUTH#*/}" | base64 -w0)" > "$$config"
+          wget -qO- --config="$$config" --tries=1 --timeout=4 --no-proxy --max-redirect=0 \
+            --header='Content-Type: application/json' \
+            --post-data='{"statements":[{"statement":"RETURN 1"}]}' \
+            http://127.0.0.1:7474/db/neo4j/tx/commit |
+            jq -e '.errors == [] and .results[0].data[0].row == [1]' >/dev/null
       interval: 10s
       timeout: 10s
       retries: 18

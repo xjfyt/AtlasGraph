@@ -25,6 +25,8 @@
 | Linux 便携运行 | `AtlasGraph-neo4j_0.2.1_amd64.AppImage` | 选择 `amd64` 或 `aarch64`，在文件属性里允许执行后启动。若缺少 FUSE，优先使用发行版包 |
 | Android 7.0 及以上的 64 位设备 | `AtlasGraph-neo4j_0.2.1_arm64-v8a.apk` | 常见手机和平板选择 ARM64，Intel 模拟器按 ABI 选择 x86_64。查看 [安装与连接](04-android.md) |
 
+若 Windows x64 的内嵌引擎版启动时提示缺少 `MSVCP140.dll` 或 `VCRUNTIME140.dll`，请从 [微软官网下载并安装 x64 版 Visual C++ 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)，再重启应用。请勿单独下载来源不明的 DLL 文件。
+
 相同平台的不同引擎包使用同一应用标识。更换前先断开连接，备份本地库与重要查询。两个本地引擎依赖冲突，分别构建，不要用不同引擎打开同一文件。新版本启动后在连接面板核对可选引擎，用 `RETURN 1 AS ok` 验证连通性，再打开业务库。
 
 ## 2、核对下载
