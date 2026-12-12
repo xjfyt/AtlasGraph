@@ -1,3 +1,4 @@
+import { useDBStore } from "../store/dbStore";
 import React, { useRef, useCallback } from "react";
 import { IconDatabase, IconHistory, IconPalette, IconChevronRight, IconChevronLeft } from "./icons";
 import { useUIStore } from "../store/uiStore";
@@ -12,6 +13,7 @@ export default function Sidebar({ children }: SidebarProps) {
     sidebarWidth, setSidebarWidth
   } = useUIStore();
   
+  const mode = useDBStore(state => state.mode);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
 
@@ -24,7 +26,7 @@ export default function Sidebar({ children }: SidebarProps) {
     const onMove = (ev: MouseEvent) => {
       if (!isDragging.current) return;
       const delta = ev.clientX - startX;
-      const newWidth = Math.max(220, Math.min(500, startWidth + delta));
+      const newWidth = Math.max(260, Math.min(500, startWidth + delta));
       setSidebarWidth(newWidth);
     };
     const onUp = () => {
@@ -52,9 +54,9 @@ export default function Sidebar({ children }: SidebarProps) {
         <button className={getNavBtnClass(activeNav === "database")} onClick={() => { setActiveNav("database"); setSidebarCollapsed(false); }} title="查询与连接">
           <IconDatabase className="w-5 h-5 shrink-0" />
         </button>
-        <button className={getNavBtnClass(activeNav === "history")} onClick={() => { setActiveNav("history"); setSidebarCollapsed(false); }} title="历史记录">
+        {mode !== "viewer" && mode !== "loading" && <button className={getNavBtnClass(activeNav === "history")} onClick={() => { setActiveNav("history"); setSidebarCollapsed(false); }} title="历史记录">
           <IconHistory className="w-5 h-5 shrink-0" />
-        </button>
+        </button>}
         {sidebarCollapsed && (
           <button
             className={getNavBtnClass(false)}
@@ -71,8 +73,8 @@ export default function Sidebar({ children }: SidebarProps) {
       </nav>
 
       <div
-        ref={sidebarRef}
-        className={`relative flex shrink-0 z-10 transition-[width] duration-200 ease-in-out ${sidebarCollapsed ? "overflow-hidden" : ""}`}
+        aria-hidden={sidebarCollapsed} inert={sidebarCollapsed} ref={sidebarRef}
+        className={`app-sidebar relative flex shrink-0 z-10 transition-[width] duration-200 ease-in-out ${sidebarCollapsed ? "overflow-hidden" : ""}`}
         style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
       >
         <aside className="w-full bg-bg-primary border-r border-border-primary flex flex-col overflow-hidden h-full">
@@ -81,7 +83,7 @@ export default function Sidebar({ children }: SidebarProps) {
               <div className="min-w-0">
                 <h2 className="text-[15px] font-bold text-text-heading m-0 leading-tight">AtlasGraph</h2>
                 <div className="text-[11px] text-text-muted mt-0.5">
-                  知识图谱可视化工具
+                  知识图谱 · {mode !== "desktop" ? "Web" : /Android/i.test(navigator.userAgent) ? "Android 客户端" : "桌面客户端"}
                 </div>
               </div>
             )}

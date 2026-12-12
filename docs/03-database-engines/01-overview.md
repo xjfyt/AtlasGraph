@@ -1,111 +1,41 @@
 # 一、数据库引擎总览
 
-> **对应代码**：`src-tauri/src/database/mod.rs`、`src-tauri/Cargo.toml`（features 段）
-> **维护提示**：新增数据库引擎时同步更新本文档及对比表。
+> **对应代码** `src-tauri/Cargo.toml`、`src-tauri/src/database/`、`web/database.mjs`
+>
+> **维护提示** 驱动或响应字段变化时同步更新对照表。
 
-## 1、引擎对比
+## 1、接入方式
 
-| 特性 | Neo4j | Ladybug | Kuzu |
+| 特性 | [Neo4j](./02-neo4j.md) | [Ladybug](./03-ladybug.md) | [Kuzu](./04-kuzu.md) |
 |------|-------|---------|------|
-| 类型 | 远程服务 | 本地嵌入 | 本地嵌入 |
-| 协议 | Bolt (TCP) | 内存映射 | 内存映射 |
-| Rust Crate | `neo4rs` 0.8 | `lbug` 0.15.3 | `kuzu` 0.11.3 |
-| Cypher 兼容性 | 完整 | 子集 | 子集 |
-| 多数据库支持 | 支持 | 不支持 | 不支持 |
-| 只读模式 | 不支持 | 支持 | 支持 |
-| 自动创建库 | 不支持 | 支持 | 支持 |
-| 并发限制 | 服务端管理 | 1 读写 或 多只读 | 1 读写 或 多只读 |
-| 适用场景 | 生产环境、团队协作 | 本地开发、快速原型 | 分析型查询、嵌入式部署 |
+| 数据位置 | 通过 Bolt 访问数据库服务 | 桌面端本地路径 | 桌面端本地路径 |
+| 桌面 feature | `neo4j`，默认启用 | `lbug`，默认启用 | `kuzu`，按需启用 |
+| 桌面驱动 | `neo4rs` | `lbug` | `kuzu` |
+| Web 支持 | 使用 `neo4j-driver` | 无 | 无 |
+| 业务库选择 | 桌面端可切换有权访问的库，Web 端由服务端配置 | 每次连接一个路径 | 每次连接一个路径 |
+| 只读策略 | 账号授权，Web 另有固定模板浏览模式 | 打开已有库时设置只读 | 打开已有库时设置只读 |
+| 创建空库 | 先在数据库服务中准备 | 读写模式下可自动创建 | 读写模式下可自动创建 |
+| 建模方式 | 按标签、关系类型和属性建模 | 先定义节点表和关系表 | 先定义节点表和关系表 |
 
-## 2、引擎选择指南
+需要多人浏览已有数据时，可部署 Neo4j 和 Web 服务。只在单机操作文件时，按**文件所属引擎**选择桌面构建。Ladybug 与 Kuzu 共用一套前端和 Rust 适配逻辑，这不代表两种数据库文件可以互换。
 
-### （1）选择 Neo4j 的场景
+## 2、编译约束
 
-- 已有 Neo4j 生产环境需要可视化管理
-- 需要多用户协作访问同一数据库
-- 需要完整的 Cypher 语法支持
-- 数据量较大，需要服务端集群支撑
+默认桌面构建支持 `neo4j + lbug`。如果需要 Kuzu，将 `package.json` 里的 `atlasConfig.features` 改为 `["neo4j", "kuzu"]`。两个嵌入式引擎的 C++ 静态依赖存在同名符号，`scripts/tauri-runner.js` 和 Rust 的 `compile_error!` 都会拒绝同时启用它们。可用组合见 [Feature Flags](../04-modules/04-build-system/02-feature-flags.md)。
 
-### （2）选择 Ladybug 的场景
+## 3、统一结果结构
 
-- 本地开发和快速原型验证
-- 不想部署数据库服务端
-- 需要随应用自动创建空数据库
-- 数据量适中，单机即可处理
+| 字段 | 含义 |
+|------|------|
+| `columns` | 查询返回的列名，以此顺序解释 `rows` 中的单元格 |
+| `rows` | 结果行，保留聚合值、空值、属性、嵌套数据及图对象 |
+| `nodes` | 按节点 ID 去重后的节点列表，`properties._labels` 表示标签 |
+| `edges` | 按关系 ID 去重后的关系列表，`source` 和 `target` 表示存储方向 |
+| `truncated` | Web 查询在返回上限处截断时为 `true` |
 
-### （3）选择 Kuzu 的场景
+一行可以包含整条路径，同一个节点也可以出现在多行。需要核对行数时看 Table，需要浏览去重后的实体关系时看 Graph。仅返回 `count(*)` 的查询不会产生节点。
 
-- 需要分析型图查询（OLAP）
-- 嵌入式部署，无需独立进程
-- 对查询性能有较高要求
-
-## 3、编译时互斥约束
-
-Kuzu 与 Ladybug 不能在同一个二进制中共存。原因：
-
-1. Ladybug 是 Kuzu 的 fork
-2. 二者静态链接了同名的 C/C++ 依赖（CRoaring、Parquet 等）
-3. 同时链接会导致符号冲突（`ld: symbol(s) not found`）
-
-编译时通过两层拦截确保安全：
-
-```rust
-// src-tauri/src/database/mod.rs — Rust 编译时断言
-#[cfg(all(feature = "kuzu", feature = "lbug"))]
-compile_error!(
-    "feature `kuzu` 与 `lbug` 不能同时启用：lbug 派生自 kuzu，..."
-);
-```
-
-```javascript
-// scripts/tauri-runner.js — Node.js 构建脚本拦截
-if (features.includes('kuzu') && features.includes('lbug')) {
-  console.error('[Atlas Config] 配置冲突：features 同时包含 "kuzu" 和 "lbug"。');
-  process.exit(1);
-}
-```
-
-## 4、统一接口
-
-所有引擎驱动模块实现相同的接口签名（定义在 `database/mod.rs` 的 Facade 层）：
-
-| 函数 | 签名 | 说明 |
-|------|------|------|
-| `connect` | `async fn(state, req) -> ConnectResponse` | 建立连接 |
-| `execute` | `async fn(state, cypher) -> GraphData` | 执行查询 |
-| `get_schema_stats` | `async fn(state) -> SchemaStats` | 获取 Schema 统计 |
-| `disconnect` | `async fn(state, db_type) -> String` | 断开连接 |
-
-额外的引擎特定函数：
-
-| 函数 | Neo4j | Ladybug | Kuzu |
-|------|-------|---------|------|
-| `list_databases` | 支持 | 返回默认 | 返回默认 |
-| `switch_database` | 支持 | 不支持 | 不支持 |
-
-## 5、数据格式统一
-
-所有引擎返回统一的 `GraphData` 结构：
-
-```rust
-pub struct GraphData {
-    pub nodes: Vec<GraphNode>,
-    pub edges: Vec<GraphEdge>,
-}
-
-pub struct GraphNode {
-    pub id: String,           // Neo4j: elementId; Lbug/Kuzu: "table_id:offset"
-    pub properties: Value,    // JSON 对象，包含 _labels 数组
-}
-
-pub struct GraphEdge {
-    pub id: String,
-    pub source: String,       // 源节点 ID
-    pub target: String,       // 目标节点 ID
-    pub label: String,        // 关系类型
-    pub properties: Value,    // JSON 对象
-}
-```
+Rust 端的请求分派和连接生命周期见[数据库门面](../04-modules/02-backend/02-database-facade.md)。
 
 ---
 - 上一篇：[03-configuration.md](../02-getting-started/03-configuration.md)

@@ -1,4 +1,7 @@
-// src/utils/dbUtils.ts
+export function identifier(name: string) {
+  if (!name.trim() || /[\x00-\x1f\\]/.test(name)) throw new Error("名称不能为空或包含反斜线、控制字符。");
+  return "`" + name.replace(/`/g, "``") + "`";
+}
 
 // 把任意 JS 值转成 Cypher 字面量，安全转义字符串中的 '\'、'\''、换行等
 export function toCypherLiteral(v: any): string {
@@ -7,7 +10,7 @@ export function toCypherLiteral(v: any): string {
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "null";
   if (Array.isArray(v)) return `[${v.map(toCypherLiteral).join(", ")}]`;
   if (typeof v === "object") {
-    const entries = Object.entries(v).map(([k, val]) => `\`${k}\`: ${toCypherLiteral(val)}`);
+    const entries = Object.entries(v).map(([k, val]) => `${identifier(k)}: ${toCypherLiteral(val)}`);
     return `{${entries.join(", ")}}`;
   }
   // 字符串：JSON.stringify 给我们 \", \\, \n, \r, \t 等符合 Cypher 的双引号串字面量
@@ -19,6 +22,9 @@ export function toCypherLiteral(v: any): string {
 export function parseUserValue(raw: string): any {
   const trimmed = raw.trim();
   if (trimmed === "") return "";
+  if (/^".*"$|^\[.*\]$/s.test(trimmed)) {
+    try { return JSON.parse(trimmed); } catch { return raw; }
+  }
   if (trimmed === "null") return null;
   if (trimmed === "true") return true;
   if (trimmed === "false") return false;
@@ -26,23 +32,15 @@ export function parseUserValue(raw: string): any {
   if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(trimmed) || /^-?\d+(\.\d+)?$/.test(trimmed)) {
     if (!/^-?0\d+/.test(trimmed)) {
       const n = Number(trimmed);
-      if (Number.isFinite(n)) return n;
+      if (Number.isFinite(n) && (!Number.isInteger(n) || Number.isSafeInteger(n))) return n;
     }
   }
   return raw;
 }
 
-// 把 Ladybug 节点 id "table_id:offset" 中的 offset 抽出来；非法时返回 null
-export function lbugOffset(id: string): string | null {
-  const parts = String(id).split(":");
-  if (parts.length < 2) return null;
-  const off = parts[parts.length - 1];
-  return /^\d+$/.test(off) ? off : null;
-}
-
 // 把后端抛出的 Neo4j/Ladybug 错误翻译成对用户友好的中文提示
 export function friendlyDbError(err: any): string {
-  const s = String(err?.toString?.() ?? err ?? "");
+  const s = err instanceof Error ? err.message : String(err?.message ?? err ?? "");
   // Neo4j 唯一约束冲突
   const uc = s.match(/Node\((\d+)\) already exists with label `?(\w+)`? and property `?(\w+)`? = '([^']+)'/);
   if (uc) {

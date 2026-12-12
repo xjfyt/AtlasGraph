@@ -1,11 +1,11 @@
 # 一、后端总览
 
-> **对应代码**：`src-tauri/src/`
+> **对应代码**：`src-tauri/src/`、`web/`
 > **维护提示**：新增后端顶层模块时同步更新本文档。
 
-## 1、目录结构
+## 1、桌面端目录结构
 
-```
+```text
 src-tauri/src/
 ├── main.rs           # 应用入口（Windows 子系统隐藏控制台）
 ├── lib.rs            # Tauri 命令注册 + 应用构建器
@@ -14,7 +14,7 @@ src-tauri/src/
     ├── error.rs      # AppError 统一错误枚举
     ├── neo4j.rs      # Neo4j Bolt 协议驱动
     ├── lbug.rs       # Ladybug 嵌入式驱动
-    └── kuzu.rs       # Kuzu 嵌入式驱动
+    └── kuzu.rs       # Kuzu 嵌入式入口
 ```
 
 ## 2、入口文件
@@ -67,41 +67,41 @@ pub fn run() {
 | 数据库门面 | `database/mod.rs` | AppState、共享类型、Facade 分派、通用工具 |
 | 错误处理 | `database/error.rs` | AppError 枚举定义与序列化 |
 | Neo4j 驱动 | `database/neo4j.rs` | Neo4j 连接、查询、Schema 统计 |
-| Ladybug 驱动 | `database/lbug.rs` | Ladybug 连接、查询、Schema 统计 |
-| Kuzu 驱动 | `database/kuzu.rs` | Kuzu 连接、查询、Schema 统计 |
+| 嵌入式入口 | `database/lbug.rs`、`database/kuzu.rs` | 读取各自的连接参数并转发请求 |
+| 共享驱动 | `database/embedded.rs` | 打开本地数据库、执行同步调用、解析返回值和计算统计 |
 
-## 4、依赖关系
+## 4、桌面端异步模型
 
-```
-lib.rs
-  ├── database/mod.rs (AppState, 类型, Facade)
-  │     ├── database/error.rs (AppError)
-  │     ├── database/neo4j.rs (#[cfg(feature = "neo4j")])
-  │     │     └── neo4rs crate
-  │     ├── database/lbug.rs (#[cfg(feature = "lbug")])
-  │     │     └── lbug crate
-  │     └── database/kuzu.rs (#[cfg(feature = "kuzu")])
-  │           └── kuzu crate
-  └── tauri crate + plugins
-```
+Tauri 命令使用 `async fn`。每个可用的数据库引擎对应 `AppState` 中的独立连接槽。Neo4j 的 `Session` 把连接池与业务库名放在一起，切库与执行语句使用同一把锁。Ladybug 和 Kuzu 的同步调用移至 `tokio::task::spawn_blocking`，工作线程在持有对应库锁时执行。
 
-## 5、异步模型
+## 5、Web 服务目录与接口
 
-所有 Tauri 命令声明为 `async fn`，在 Tokio 运行时中执行。`AppState` 中的连接实例通过 `Arc<Mutex<Option<T>>>` 保护：
+| 文件 | 作用 |
+|------|------|
+| `web/server.mjs` | 解析环境变量、提供静态文件、处理同源 JSON 请求、设置响应头与请求上限 |
+| `web/database.mjs` | 校验命令和模板、处理 Basic 凭据、管理 Neo4j 连接、映射错误 |
+| `web/results.mjs` | 逐行处理 Neo4j 结果，提取图元素并保留列和行 |
+| `web/test/server.test.mjs` | HTTP、查询模板、转换规则和可选的 Neo4j 集成测试 |
 
-```rust
-pub struct AppState {
-    #[cfg(feature = "neo4j")]
-    pub neo4j_graph: Arc<Mutex<Option<neo4rs::Graph>>>,
-    #[cfg(feature = "lbug")]
-    pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
-    #[cfg(feature = "kuzu")]
-    pub kuzu_db: Arc<Mutex<Option<::kuzu::Database>>>,
-    pub connection_info: Arc<Mutex<ConnectionInfo>>,
-}
+`GET /healthz` 仅用于进程探活。`GET /api/config` 返回 `mode` 与 `database`。其他数据命令使用 `POST /api/{command}`，请求体为 `application/json`。例如，在本地只读部署上使用以下命令查看关系样本。
+
+```bash
+curl -fsS http://127.0.0.1:18080/api/execute_cypher \
+  -H 'Content-Type: application/json' \
+  -d '{"request":{"template":"relationships","type":"WORKS_ON","limit":5}}'
 ```
 
-> **注意**：`Mutex` 锁在 `.await` 点持有，因此同一引擎的连接同一时刻只能执行一个操作。这是有意为之的简单模型。
+在原始演示数据中，`WORKS_ON` 共有 4 条关系。上述请求返回 4 行、5 个去重节点和 4 条边。若已经修改过演示库，请以当前数据为准。
+
+| 模板名 | 参数 | 内容 |
+|--------|------|------|
+| `nodes` | 可选 `label` | 返回节点 |
+| `relationships` | 可选 `type` | 返回带方向的单跳路径 |
+| `search` | `text` | 在名称、标题、文件名、值或代码中检索子串 |
+| `neighbors` | `ids` | 展开一到两个节点的直接邻居，值为 Web 返回的 `elementId` |
+| `stats` | 无必填参数 | 按标签统计节点数 |
+
+所有模板均接受正整数 `limit`，默认 25，实际返回受服务端限制。只读模式不接受 `query` 字段。登录模式下，数据请求携带访客的凭据，自定义查询可传 `{"request":{"query":"RETURN 1 AS ok"}}`。此时请按照[部署手册](../../07-user-guide/02-web.md)配置 HTTPS 并限制数据库账号权限。
 
 ---
 - 上一篇：[01-overview.md](../01-overview.md)

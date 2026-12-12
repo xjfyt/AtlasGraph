@@ -68,7 +68,7 @@ async fn execute_cypher(
 | 项目 | 说明 |
 |------|------|
 | 参数 | `QueryRequest` — Cypher 查询文本 + 可选 db_type |
-| 返回 | `GraphData` — 节点和边的列表 |
+| 返回 | `GraphData` — 列名、结果行、节点和边 |
 | 前端调用 | `invoke<GraphData>("execute_cypher", { request: { query, db_type } })` |
 | 用途 | 执行 Cypher 查询并返回图数据 |
 
@@ -88,7 +88,7 @@ async fn list_databases(
 |------|------|
 | 参数 | `db_type` — 引擎名称 |
 | 返回 | `Vec<DatabaseInfo>` — 数据库列表（名称、是否默认、状态） |
-| 前端调用 | `invoke<Vec<DatabaseInfo>>("list_databases", { dbType })` |
+| 前端调用 | `invoke<DatabaseInfo[]>("list_databases", { dbType })` |
 | 用途 | 连接成功后列出可用数据库（仅 Neo4j 支持多数据库） |
 
 ### （5）switch_database
@@ -159,21 +159,18 @@ async fn show_window(window: tauri::Window)
 
 ## 3、前端调用封装
 
-前端通过 `@tauri-apps/api` 的 `invoke` 函数调用后端命令。业务逻辑封装在 `useDatabaseActions` Hook 中：
+`src/utils/database.ts` 中的 `command<T>()` 在桌面端调用 `invoke<T>()`。`useDatabaseActions` 管理连接、查询与切库，`useCanvasActions` 管理画布交互和编辑。业务组件共用 `queryDatabase()`，例如以下片段。
 
 ```typescript
-// src/hooks/useDatabaseActions.ts
-const handleExecute = async (queryText: string, engine: string) => {
-    const result = await invoke("execute_cypher", {
-        request: { query: queryText, db_type: engine },
-    });
-    // 处理结果...
-};
+const result = await queryDatabase("MATCH (n) RETURN n LIMIT 25");
+const data = mergeGraph(result);
 ```
+
+桌面命令的外层参数使用 `dbType` 和 `dbName`，`request` 结构内部沿用 Rust 的 `db_type`。Web 环境对应的 HTTP 路由、只读模板和权限差异见[后端总览](./01-overview.md)。
 
 ## 4、错误传递
 
-所有命令返回 `Result<T, AppError>`。Tauri 会将 `AppError` 序列化为字符串（通过 `Serialize` trait）传递给前端。前端在 `catch` 中接收错误字符串，通过 `friendlyDbError()` 翻译为用户友好的提示。
+数据库命令返回 `Result<T, AppError>`，Tauri 将错误序列化为字符串。`get_supported_dbs` 的错误类型是 `String`，`show_window` 不返回数据。前端通过 `friendlyDbError()` 显示可读提示。
 
 ---
 - 上一篇：[02-database-facade.md](./02-database-facade.md)

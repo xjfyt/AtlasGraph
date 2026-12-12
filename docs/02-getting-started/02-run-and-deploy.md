@@ -1,7 +1,9 @@
 # 二、运行与部署
 
-> **对应代码**：`package.json`（scripts 字段）、`scripts/tauri-runner.js`、`src-tauri/tauri.conf.json`
+> **对应代码**：`package.json`（scripts 字段）、`scripts/tauri-runner.js`、`src-tauri/tauri.conf.json`、`web/server.mjs`、`compose.yaml`
 > **维护提示**：新增脚本或修改打包配置时同步更新本文档。
+
+完整的 Docker 演示、数据卷与现有数据库接入方式见 [Web 部署手册](../07-user-guide/02-web.md)。以下命令均从仓库根目录执行。
 
 ## 1、开发模式
 
@@ -18,23 +20,35 @@ npm run app:dev
 4. Vite 在 `localhost:1420` 启动前端开发服务器
 5. Tauri 编译 Rust 后端并打开桌面窗口
 
-### （2）仅前端开发
+### （2）启动 Web 服务
+
+以下示例在本机启动登录模式，连接已有的 Neo4j。命令使用 Bash 或 Zsh，账号密码在页面登录时填写。
 
 ```bash
-npm run dev
-```
-
-仅启动 Vite 开发服务器（`localhost:1420`），不编译 Rust 后端。适用于纯前端 UI 开发调试。
-
-### （3）前端构建验证
-
-```bash
+npm ci
+npm --prefix web ci
 npm run build
+ATLAS_MODE=login NEO4J_URI=bolt://127.0.0.1:7687 npm run web:start
 ```
 
-执行 `tsc && vite build`，验证 TypeScript 类型检查通过并生成生产构建产物到 `dist/` 目录。
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。另开终端执行以下命令，第一项验证进程，第二项检查页面使用的模式和数据库。数据库连通性在登录时验证。
 
-## 2、正式打包
+```bash
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8080/api/config
+```
+
+Web 服务直接读取进程环境。若希望从已配置的 `.env` 读取已有数据库参数，可使用 `node --env-file=.env web/server.mjs`。设置的 URI 必须从当前 Node.js 所在环境可达。
+
+### （3）浏览器热更新
+
+保留上面的 Node.js 服务，在第二个终端执行 `npm run dev`，打开 [http://localhost:1420](http://localhost:1420)。Vite 将 `/api` 转发到 `127.0.0.1:8080`。修改 React 代码后能看到热更新，修改 `web/*.mjs` 需重启后端。`npm run preview` 只预览静态构建，无法代替 Web 服务。
+
+### （4）Docker 部署
+
+使用 `compose.yaml` 接入已有 Neo4j，或使用 `compose.demo.yaml` 创建独立演示库并导入 `examples/team.cypher`。两者默认都把页面绑定在 `127.0.0.1:18080`。演示库需要单独设置 `DEMO_PASSWORD`。完整命令和验证步骤见 [Web 部署手册](../07-user-guide/02-web.md)。
+
+## 2、桌面端正式打包
 
 ### （1）生成安装包
 
@@ -50,9 +64,9 @@ npm run app:build
 
 ### （2）输出路径
 
-打包产物统一输出到：
+默认打包目录如下，实际生成的格式取决于目标平台。
 
-```
+```text
 src-tauri/target/release/bundle/
 ├── dmg/          # macOS 磁盘镜像
 ├── macos/        # macOS .app 包
@@ -75,7 +89,7 @@ src-tauri/target/release/bundle/
 
 ### （1）应用窗口配置
 
-```json
+```jsonc
 // src-tauri/tauri.conf.json
 {
   "app": {
@@ -133,7 +147,7 @@ cd src-tauri
 cargo clean
 ```
 
-当编译中断或出现奇怪的链接错误时，清理缓存后重新编译通常能解决问题。
+仅在排查构建缓存问题时使用。该命令会移除已有编译产物，下一次构建需重新编译依赖。
 
 ### （4）仅编译 Rust 后端
 
@@ -142,7 +156,7 @@ cd src-tauri
 cargo build
 ```
 
-验证 Rust 代码是否能通过编译，不启动前端和窗口。
+使用 Cargo 默认特性验证 Rust 编译，不启动前端和窗口。若需改变引擎组合，显式传入 `--no-default-features --features neo4j,kuzu` 等参数。
 
 ---
 - 上一篇：[01-build.md](./01-build.md)

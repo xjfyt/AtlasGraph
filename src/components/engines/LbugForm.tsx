@@ -19,7 +19,7 @@ export default function LbugForm({ lbugPath, setLbugPath, openReadOnly, setOpenR
             }}
             placeholder="./data/db"
           />
-          <button
+          <button type="button"
             className="icon-btn"
             title="选择本地 Ladybug 数据库文件"
             onClick={async () => {
@@ -40,7 +40,7 @@ export default function LbugForm({ lbugPath, setLbugPath, openReadOnly, setOpenR
             <IconFolderOpen />
           </button>
         </div>
-        <div className="form-hint">指定本地 Ladybug 数据库路径；若路径不存在，应用会自动创建数据库。</div>
+        <div className="form-hint">指定本地 Ladybug 数据库路径。读写模式可新建库，只读模式须选择已有库。</div>
       </div>
       <label className="readonly-option">
         <input

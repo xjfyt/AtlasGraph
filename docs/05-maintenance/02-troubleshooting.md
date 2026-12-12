@@ -1,183 +1,88 @@
 # 二、常见问题与解决方案
 
-> **对应代码**：`src/utils/dbUtils.ts`（friendlyDbError）、`src-tauri/src/database/mod.rs`（compile_error!）
-> **维护提示**：发现新的常见问题时同步更新本文档。
+> **对应代码** `web/server.mjs`、`web/database.mjs`、`src/hooks/`、`src-tauri/src/database/`
+> **维护提示** 记录可复现的现象、排查顺序和恢复步骤。日志、截图及示例需隐藏凭据。
 
-## 1、编译问题
+## 1、页面打不开或配置加载失败
 
-### （1）kuzu 与 lbug 符号冲突
+### （1）先确认访问的端口
 
-**现象**：
+| 启动方式 | 默认页面 | 检查项 |
+|----------|--------|-------|
+| Docker Compose | `http://127.0.0.1:18080` | 容器状态、宿主机端口映射 |
+| `npm run web:start` | `http://127.0.0.1:8080` | `web/` 依赖、`dist/` 构建产物、进程环境变量 |
+| `npm run dev` | `http://localhost:1420` | Vite 需要另一个 Web 服务在 `127.0.0.1:8080` 接收 `/api` |
+| `npm run app:dev` | 本机 Tauri 窗口 | Rust 编译日志与 `1420` 端口占用 |
 
-```
-[Atlas Config] 配置冲突：features 同时包含 "kuzu" 和 "lbug"。
-```
+### （2）区分进程、配置和数据库故障
 
-或 Rust 编译时报 `compile_error!`。
-
-**原因**：Ladybug 派生自 Kuzu，二者静态链接了同名 C/C++ 依赖（CRoaring、Parquet 等），无法在同一二进制中共存。
-
-**解决**：修改 `package.json` 中的 `atlasConfig.features`，只保留其一：
-
-```json
-{ "atlasConfig": { "features": ["neo4j", "lbug"] } }  // 或 ["neo4j", "kuzu"]
-```
-
-### （2）首次编译耗时过长
-
-**现象**：首次执行 `npm run app:dev` 编译时间超过 10 分钟。
-
-**原因**：`lbug` / `kuzu` 包含大量 C++ 源码，需要 CMake 编译。
-
-**解决**：耐心等待。后续编译会利用 CMakeCache 缓存，通常数十秒内完成。如编译中断导致缓存损坏：
+以演示编排为例，在仓库根目录执行以下命令。若使用已有 Neo4j 部署，去掉 `-f compose.demo.yaml`，按实际端口调整 URL。
 
 ```bash
-cd src-tauri && cargo clean
+docker compose -f compose.demo.yaml ps -a
+docker compose -f compose.demo.yaml logs --tail=60 atlasgraph
+curl -fsS http://127.0.0.1:18080/healthz
+curl -fsS http://127.0.0.1:18080/api/config
 ```
 
-### （3）CMake 未找到
+- `/healthz` 无响应时，先检查容器是否运行及端口是否映射。演示编排需等 Neo4j 健康且 `seed` 正常退出才启动页面。
+- `/api/config` 应返回包含 `mode`、`database` 的 JSON。若返回 HTML，检查反向代理和路径转发，确保 `/api/` 也指向 Web 服务。
+- 两项正常但数据库无法连接时，检查数据库目标地址、账户与密码。健康检查只验证 Web 进程。
+- `viewer` 模式找不到 `NEO4J_PASSWORD` 时服务会拒绝启动。演示编排使用 `DEMO_PASSWORD`，已有数据卷的数据库密码不会随环境变量自动改变。
 
-**现象**：编译时报 `cmake: command not found` 或类似错误。
+## 2、Neo4j 无法连接或写入失败
 
-**解决**：
+### （1）地址和数据库名
 
-```bash
-# macOS
-brew install cmake ninja
+确认使用 Bolt 端口。默认桌面 URI 为 `bolt://localhost:7687`。演示库从宿主机访问时用 `bolt://127.0.0.1:17687`，从演示编排内部访问时用 `bolt://neo4j:7687`。容器内的 `localhost` 指向该容器自身。
 
-# Windows
-# 从 https://cmake.org/download/ 下载安装
+桌面端使用可访问的业务库名。切库失败后仍保留原目标库，重试前检查数据库是否在线、账号是否有权访问。Web 端由管理员设置 `NEO4J_DATABASE`。
 
-# Linux
-sudo apt install cmake ninja-build
-```
+### （2）只读浏览和登录
 
-### （4）Windows MSVC 工具链缺失
+只看到“关系网络、实体列表、标签统计”时，当前服务为只读模式。自定义查询和数据库编辑需要使用桌面端或由管理员部署 `login` 模式。通过局域网域名或 IP 访问登录页时需使用 HTTPS。HTTP 401 通常表示凭据无效，403 可能是操作不允许或数据库授权不足。
 
-**现象**：编译时报 `linker "link.exe" not found` 或 `MSVC not found`。
+遇到唯一约束冲突时先按业务键查找原记录，再决定复用记录还是使用新的唯一值。写请求遇到网络中断时，先查询是否已经生效，避免重复创建。
 
-**解决**：安装 Visual Studio Build Tools 2019+，勾选"使用 C++ 的桌面开发"。
+## 3、嵌入式库无法打开或编辑
 
-## 2、连接问题
+| 现象 | 处理方法 |
+|------|----------|
+| “只读路径不存在” | 确认路径与引擎，优先使用绝对路径。确需新建库时才改为读写模式 |
+| `Could not set lock on file` | 断开其他占用同一数据库的连接。读写实例应独占文件 |
+| 库初始化或验证失败 | 核对库格式、驱动版本、文件权限和完整备份，保留原文件排查 |
+| 提示“新建库”或查不到表 | 在新库中先建节点表、关系表再写入，见 [Ladybug 示例](../03-database-engines/03-ladybug.md) |
+| 缺少主键、属性名无效 | 创建时提供表定义要求的主键和类型，检查属性名是否与已有列一致 |
+| 编辑关系缺少内部 ID | 重新执行 `MATCH (a)-[r]->(b) RETURN a,r,b,id(r) AS atlas_rel_id LIMIT 25` |
 
-### （1）Neo4j 连接失败
+## 4、查询、画布和导出
 
-**现象**：`Neo4j 连接失败: ...`
+### （1）Graph 空白但查询成功
 
-**排查步骤**：
-1. 确认 Neo4j 服务已启动（`neo4j status`）
-2. 检查 URI 格式是否正确（`neo4j://localhost:7687`）
-3. 检查用户名密码是否正确
-4. 检查防火墙是否放行 7687 端口
+先看 Table 和 RAW。聚合值及属性投影可以只返回行，不产生节点。要绘制关系，返回两个端点和关系对象。Neo4j 可试 `MATCH (a)-[r]->(b) RETURN a,r,b LIMIT 25`。如果库中只有节点，请使用 `MATCH (n) RETURN n LIMIT 25` 或点击“所有实体”。
 
-### （2）Ladybug 锁定错误
+### （2）节点挤在一起或布局不可选
 
-**现象**：`Could not set lock on file`
+“适应屏幕”会重新定位视口。要改变节点排列，切换为层次、环形或网格。超过 200 个节点时力导向会自动切换到网格。可先缩小结果集，再逐步展开邻居。
 
-**原因**：Ladybug 不支持同时存在读写实例和其他实例。
+### （3）结果行数与概览不同
 
-**解决**：关闭所有占用该数据库的进程后重试。仅支持以下并发模式：
-- 1 个读写实例
-- 多个只读实例
+概览是数据库总量，查询返回的行数受匹配条件和 `LIMIT` 影响，画布会进一步去重。Web 显示“已达上限”时检查 `ATLAS_MAX_ROWS` 及单次查询返回的数据量。大列表即使只有一行也可能超过 4 MiB。减少返回字段，按稳定的排序键分批查询。
 
-### （3）Ladybug 验证失败
+### （4）导出缺少数据或没有保存
 
-**现象**：`连接验证失败: ...`
+PNG 导出需要图中有节点。CSV 与 JSON 只保存已加载结果，不会额外查询数据库。桌面端检查路径是否可写，浏览器端查看下载记录和权限。如果刚刚展开邻居或隐藏元素，请重新执行目标查询再导出原始结果行。
 
-**原因**：数据库文件可能已损坏，或路径指向非 Ladybug 格式的文件。
+## 5、开发与构建
 
-**解决**：尝试使用新的空路径连接（会自动创建新库）。
-
-### （4）自动创建的空库无数据
-
-**现象**：连接成功但查询返回空结果，顶部显示"新建库"。
-
-**原因**：指定路径不存在时，应用自动创建了空数据库。
-
-**解决**：先通过 Cypher 创建 Schema（NODE TABLE、REL TABLE），再导入数据。
-
-## 3、查询问题
-
-### （1）Cypher 语法错误
-
-**现象**：`查询执行失败: ...`
-
-**原因**：不同引擎的 Cypher 兼容性不同。Ladybug/Kuzu 仅支持 Cypher 子集。
-
-**解决**：
-- 使用标准 Cypher 语法
-- 避免使用引擎特有扩展
-- 检查错误消息中的具体位置
-
-### （2）唯一约束冲突（Neo4j）
-
-**现象**：翻译后的错误提示包含"数据库存在唯一约束"。
-
-**原因**：尝试创建的节点与已有节点在唯一约束属性上冲突。
-
-**解决**：使用不同的属性值，或先在 Neo4j 中移除唯一约束。
-
-### （3）Ladybug 主键缺失
-
-**现象**：`Ladybug 该 NODE TABLE 需要主键属性`
-
-**原因**：CREATE 语句未提供主键属性。
-
-**解决**：在 CREATE 语句中包含主键属性，如 `CREATE (n:Person {id: 1, name: "Alice"})`。
-
-## 4、渲染问题
-
-### （1）画布白屏
-
-**现象**：Graph 视图一片空白。
-
-**可能原因**：
-- 查询返回空结果
-- NVL 组件初始化失败
-- 关系端点不在节点集合中（已被防御性过滤）
-
-**排查**：
-1. 切换到 RAW 视图查看是否有数据
-2. 检查浏览器控制台是否有错误
-3. 尝试执行简单查询 `MATCH (n) RETURN n LIMIT 5`
-
-### （2）节点重叠
-
-**现象**：大量节点堆积在一起。
-
-**原因**：D3 力导向布局需要时间收敛，数据量大时初始布局可能不理想。
-
-**解决**：
-- 使用右下角"适应屏幕"按钮重新布局
-- 缩小查询范围（减小 LIMIT）
-- 等待布局算法收敛
-
-### （3）导出 PNG 失败
-
-**现象**：点击导出按钮后报错。
-
-**可能原因**：
-- NVL 组件尚未完成初始化
-- 文件写入权限不足
-
-**解决**：等待画布完全加载后再导出，确保选择的保存路径有写入权限。
-
-## 5、前端开发问题
-
-### （1）Vite HMR 不生效
-
-**现象**：修改前端代码后页面未自动刷新。
-
-**排查**：
-1. 确认 Vite 开发服务器在 1420 端口运行
-2. 检查 `vite.config.ts` 中 `watch.ignored` 是否排除了正确路径
-3. 尝试手动刷新页面
-
-### （2）TypeScript 类型错误
-
-**现象**：`npm run build` 报类型错误。
-
-**解决**：修复类型错误后重新构建。项目启用了 `strict` 模式，所有类型问题必须解决。
+| 现象 | 检查项 |
+|------|-------|
+| Vite 或 Node 测试启动报错 | 使用 Node.js 24，分别运行 `npm ci` 与 `npm --prefix web ci` |
+| `kuzu` 与 `lbug` 同时启用 | 编辑 `atlasConfig.features`，二选一。直接使用 Cargo 时记得加 `--no-default-features` |
+| 本地引擎首次编译很慢 | 查看 CMake 编译日志，确认 C++ 工具链可用。仅验证 Neo4j 时可单独启用 `neo4j` |
+| `cmake: command not found`、`link.exe` 缺失 | 按[环境准备与编译指南](../02-getting-started/01-build.md)安装平台依赖 |
+| 修改页面后未刷新 | `npm run dev` 提供热更新，正式部署需重新构建前端或镜像。`npm run web:start` 读取已有的 `dist/` |
+| 测试提示缺少 Chromium | 执行 `npx playwright install chromium`，再按[浏览器验收步骤](../04-modules/04-build-system/01-overview.md)准备独立演示库 |
 
 ---
 - 上一篇：[01-coding-standards.md](./01-coding-standards.md)

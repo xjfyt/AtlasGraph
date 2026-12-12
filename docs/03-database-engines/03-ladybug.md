@@ -1,156 +1,56 @@
 # 三、Ladybug 本地嵌入式驱动
 
-> **对应代码**：`src-tauri/src/database/lbug.rs`
-> **维护提示**：Ladybug 驱动逻辑变更时同步更新本文档。
+> **对应代码** `src-tauri/src/database/lbug.rs`、`src-tauri/src/database/embedded.rs`、`src/components/engines/LbugForm.tsx`
+>
+> **维护提示** 本地路径、文件格式、主键和关系 ID 的处理变化时同步更新本页。
 
-## 1、概述
+## 1、打开或新建本地库
 
-Ladybug 是一款高性能本地嵌入式关系型图数据库，派生自 Kuzu。通过 `lbug` crate（v0.15.3）直接在进程内操作数据库文件，无需独立服务端进程。支持自动创建空数据库和只读模式。
+Ladybug 是嵌入式数据库，随默认桌面构建提供，无需启动服务。切换到 Ladybug，在“数据库路径”中输入完整路径，或使用文件按钮选择已有库。默认路径为 `./data/db/graph.lbug`。
 
-## 2、连接流程
+| 路径状态 | 读写打开 | 只读打开 |
+|----------|----------|----------|
+| 已有的有效库 | 要求有访问和写入权限，且不存在冲突的文件锁 | 以只读方式访问 |
+| 路径不存在 | 尝试创建父目录并初始化空库 | 返回“只读路径不存在”，不创建目录或文件 |
 
-```rust
-// lbug::connect() 核心逻辑
-pub async fn connect(state: &AppState, req: &ConnectRequest) -> Result<ConnectResponse, AppError> {
-    // 1. 校验路径非空
-    // 2. 自动创建父目录（如不存在）
-    // 3. 若路径不存在且只读模式 → 先创建空库再以只读打开
-    // 4. Database::new(path, SystemConfig::default().read_only(read_only))
-    // 5. 写入 AppState.lbug_db 和 connection_info
-    // 6. 非新建库时执行验证查询
-}
+`lbug.rs` 将 `lbug_path` 和 `read_only` 传给 `embedded::connect`。该函数用 `SystemConfig::read_only` 设置打开模式，并以 `RETURN 1` 验证。新建库返回 `auto_created: true`，界面提示先建表。只读连接不会开放图形编辑，手动提交的写语句由数据库拒绝。
+
+## 2、用空库验证表、主键和关系
+
+请在新建的测试库中**逐条**运行，每行一次。若表已存在，请先确认当前连接，避免重复建表或插入相同主键。
+
+```cypher
+CREATE NODE TABLE Person(id INT64, name STRING, PRIMARY KEY(id))
+CREATE NODE TABLE City(id INT64, name STRING, PRIMARY KEY(id))
+CREATE REL TABLE LIVES_IN(FROM Person TO City, since INT64)
+CREATE (p:Person {id:1, name:'Alice'}), (c:City {id:1, name:'Shanghai'}) RETURN p,c
+MATCH (p:Person {id:1}), (c:City {id:1}) CREATE (p)-[r:LIVES_IN {since:2010}]->(c) RETURN p,r,c
 ```
 
-### （1）连接参数
+两个节点的业务主键都为 1，属于不同的表。查询已提交的数据时运行以下语句，返回两个端点、关系及其内部 ID。
 
-| 参数 | 来源 | 默认值 | 说明 |
-|------|------|--------|------|
-| `lbug_path` | `ConnectRequest.lbug_path` | `./data/db/graph.lbug` | 数据库文件路径 |
-| `read_only` | `ConnectRequest.read_only` | `false` | 是否只读模式 |
-
-### （2）自动创建机制
-
-当指定路径不存在时：
-- **读写模式**：`Database::new()` 会自动创建空数据库文件
-- **只读模式**：先以读写模式创建空库，关闭后重新以只读模式打开
-
-连接成功后返回 `ConnectResponse.auto_created = true`，前端会显示"新建库"提示。
-
-### （3）连接验证
-
-非新建库时，执行 `MATCH (n) RETURN n LIMIT 1` 验证数据库可访问性。
-
-## 3、查询执行
-
-```rust
-// lbug::execute()
-let conn = Connection::new(db)?;
-let result = conn.query(cypher)?;
-// 遍历 result 中的行和值，提取节点和关系
+```cypher
+MATCH (p:Person)-[r:LIVES_IN]->(c:City)
+RETURN p, r, c, id(r) AS atlas_rel_id
 ```
 
-### （1）结果遍历
+在右侧详情中核对 `since`。要在画布中新建 `Person`，标签必须匹配表名，属性中必须包含与列类型相符且唯一的 `id`。新建关系也必须遵守关系表定义的方向和端点类型。
 
-Ladybug 返回的结果是 `Vec<Vec<LbugValue>>` 的行集合。`traverse_value()` 函数递归遍历每行中的值：
+## 3、如何精确定位关系
 
-| LbugValue 类型 | 处理方式 |
-|---------------|---------|
-| `Node(n_val)` | 提取为 `GraphNode` |
-| `Rel(r_val)` | 提取为 `GraphEdge` |
-| `RecursiveRel { nodes, rels }` | 递归提取路径中的节点和关系 |
-| `List` / `Array` | 递归遍历子元素 |
-| `Struct` / `Map` | 递归遍历字段/键值对 |
-| `Union { value, .. }` | 递归处理内部值 |
-| 其他标量 | 忽略 |
+本地内部 ID 含表号和偏移量，例如 `0:42`。`matchId()` 把两部分一起传给 `internal_id(0, 42)`，避免不同表中同偏移的记录相互影响。
 
-### （2）节点 ID 格式
+本地驱动的关系对象缺少自身 ID。编辑时每行只直接返回一条关系，并补上 `id(r) AS atlas_rel_id`。如果只有端点和关系名，同一对节点间同类型的多条边可能在画布合并。此时先重新查询以取得真实 ID。通过画布保存关系后，客户端还会查询一次已提交的数据，避免沿用创建事务内的临时编号。
 
-Ladybug 节点 ID 由 `table_id` 和 `offset` 组成：
+## 4、查询和概览
 
-```rust
-// lbug::extract_node()
-GraphNode {
-    id: format!("{}:{}", node.get_node_id().table_id, node.get_node_id().offset),
-    // ...
-}
-```
+嵌入式驱动在工作线程中执行同步查询。`get_column_names()` 提供结果列名，标量和图对象进入 `rows`。图对象还被提取到 `nodes` 和 `edges`，列表、结构体、映射、联合类型和递归关系会进一步解析。
 
-前端通过 `lbugOffset(id)` 函数提取 `offset` 部分用于 Cypher WHERE 条件。
+概览使用 `CALL show_tables() RETURN name, type` 找到节点表和关系表，逐表统计。先建表、再写入、最后刷新概览，便于分辨“没有表”和“有表但没有记录”。
 
-### （3）写查询后 CHECKPOINT
+## 5、文件占用
 
-```rust
-if super::is_write_query(cypher) {
-    let _ = conn.query("CHECKPOINT;");
-}
-```
-
-写查询执行后自动执行 `CHECKPOINT`，确保数据持久化到磁盘。
-
-### （4）值到 JSON 转换
-
-`val_to_json()` 函数处理 Ladybug 类型到 JSON 的映射：
-
-| LbugValue | JSON |
-|-----------|------|
-| `Null` | `null` |
-| `Bool` | `true` / `false` |
-| `Int8/16/32/64` | number |
-| `UInt8/16/32/64` | number |
-| `Float/Double` | number |
-| `String` | string |
-| `Date` | string (ISO 格式) |
-| `Timestamp` | string (ISO 格式) |
-| `Interval` | string |
-| `List` | array |
-| 其他 | string (Debug 格式) |
-
-## 4、Schema 统计
-
-```rust
-// lbug::get_schema_stats()
-conn.query("CALL show_tables() RETURN *")  // 获取所有表
-// 解析 NODE 表和 REL 表
-// 对每个 NODE 表执行 MATCH (n:Label) RETURN count(n)
-// 对每个 REL 表执行 MATCH ()-[r:Type]->() RETURN count(r)
-```
-
-通过 `show_tables()` 系统调用获取表列表，按类型（NODE / REL）分类后逐一统计计数。
-
-## 5、并发限制
-
-Ladybug 的并发模型：
-
-| 模式 | 说明 |
-|------|------|
-| 1 个读写实例 | 独占访问 |
-| 多个只读实例 | 共享访问 |
-| 1 读写 + N 只读 | **不支持** |
-
-如果尝试在已有读写实例运行时打开只读实例，会返回错误：
-
-```
-Could not set lock on file
-```
-
-前端通过 `friendlyDbError()` 将此错误翻译为用户友好的中文提示。
-
-## 6、前端 ID 定位
-
-Ladybug/Kuzu 的节点 ID 格式为 `table_id:offset`（如 `"0:42"`）。前端构建 Cypher 时：
-
-```typescript
-// 节点定位
-const off = lbugOffset(id);  // 提取 offset
-`MATCH (n) WHERE offset(id(n)) = ${off} ...`
-
-// 关系定位（需要 source + target + label）
-const srcOff = lbugOffset(edge.source);
-const dstOff = lbugOffset(edge.target);
-`MATCH (a)-[r:\`${label}\`]->(b) WHERE offset(id(a)) = ${srcOff} AND offset(id(b)) = ${dstOff} ...`
-```
-
-> **注意**：Ladybug 的关系删除需要同时指定源节点、目标节点和关系类型，不像 Neo4j 可以直接用 `elementId(r)` 定位。
+打开同一个库时，应选择单个读写实例或多个只读实例。如果遇到 `Could not set lock on file`，先断开占用该库的连接，关闭其他读写程序后重试。请勿直接删除数据库文件或日志来解除占用。
 
 ---
 - 上一篇：[02-neo4j.md](./02-neo4j.md)

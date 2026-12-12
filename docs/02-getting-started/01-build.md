@@ -3,21 +3,27 @@
 > **对应代码**：`rust-toolchain.toml`、`package.json`、`src-tauri/Cargo.toml`
 > **维护提示**：环境要求变更时同步更新本文档。
 
-## 1、跨平台通用环境
+## 1、按运行方式准备环境
+
+| 目标 | 需要的环境 |
+|------|------------|
+| 运行 Docker 演示 | Docker 和 Compose，见 [Web 部署](../07-user-guide/02-web.md) |
+| 开发 Web 端 | Node.js 与 npm、可访问的 Neo4j 服务 |
+| 开发桌面端 | Node.js 与 npm、Rust、各平台 Tauri 构建依赖，嵌入式驱动还需要 CMake 与 C++ 工具链 |
 
 ### （1）Node.js
 
-版本需不低于 **v18.0.0**（推荐使用 LTS 版本）。
+推荐使用 **Node.js 24**，与 Docker 构建镜像统一。若使用 Node.js 22，请至少使用 22.12。旧版 Node.js 18 无法运行当前 Vite 及测试脚本。
 
 ```bash
 # 验证版本
-node --version   # 应 >= v18.0.0
+node --version
 npm --version
 ```
 
 [下载 Node.js](https://nodejs.org/)
 
-### （2）Rust 与 Cargo
+### （2）Rust 与 Cargo（仅桌面端）
 
 项目固定使用 Rust **1.95.0**（见 `rust-toolchain.toml`）。安装 rustup 后会自动拉取指定版本：
 
@@ -33,7 +39,7 @@ cargo --version
 
 ### （3）CMake 与 Ninja
 
-当启用 `lbug` 或 `kuzu` 特性时，底层 C++ 依赖需要 CMake 进行编译。要求版本不低于 **3.20.0**。
+当启用 `lbug` 或 `kuzu` 特性时，底层 C++ 依赖需要 CMake 进行编译。Ninja 为可选构建工具。仅编译 Neo4j 版本可跳过嵌入式引擎的 C++ 依赖。
 
 ```bash
 cmake --version
@@ -47,7 +53,7 @@ cmake --version
 
 ### （1）操作系统要求
 
-最低 **macOS 13.3 (Ventura)**，以支持底层 C++17 特性（如 `std::to_chars`）。
+`src-tauri/tauri.conf.json` 将 macOS 安装包的最低版本设为 **13.3**。
 
 ### （2）Command Line Tools
 
@@ -64,11 +70,11 @@ brew install cmake ninja
 
 ### （1）WebView2 运行时
 
-Windows 10 需要安装 [WebView2 运行时](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。Windows 11 默认自带，无需额外安装。
+请检查 [WebView2 运行时](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) 是否可用，缺失时安装。
 
 ### （2）Visual Studio Build Tools
 
-必须安装 **Visual Studio Build Tools 2019+**，且 MSVC 版本不低于 19.20。
+使用 MSVC 目标的 Rust 工具链并安装 Visual Studio Build Tools。
 
 1. 下载 [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/)
 2. 在安装界面勾选 **"使用 C++ 的桌面开发" (Desktop development with C++)**
@@ -94,28 +100,33 @@ sudo apt install -y \
   libayatana-appindicator3-dev \
   librsvg2-dev \
   cmake \
-  ninja-build
+  ninja-build clang libclang-dev xdg-utils
 ```
 
-## 5、首次编译
+## 5、拉取代码并安装依赖
 
 ```bash
-# 1. 克隆仓库
-git clone <repo-url> AtlasGraph
+git clone https://github.com/xjfyt/AtlasGraph.git
 cd AtlasGraph
+npm ci
+npm run build
+```
 
-# 2. 安装前端依赖
-npm install
+`npm run build` 先检查 TypeScript 类型，再将前端构建到 `dist/`。要运行 Web 服务还需在仓库根目录执行 `npm --prefix web ci`，启动方法见[运行与部署](./02-run-and-deploy.md)。
 
-# 3. 开发模式编译（首次会下载编译 C++ 依赖，耗时 10~20 分钟）
+## 6、桌面端首次编译
+
+```bash
 npm run app:dev
 ```
 
-> **注意**：首次编译时 Tauri 会下载并编译 `lbug` / `kuzu` 的 C++ 源码，此过程可能耗时较长且占用大量 CPU。后续编译会利用 CMakeCache 缓存，通常在数十秒内完成。如编译中断导致缓存损坏，可执行 `cd src-tauri && cargo clean` 清理后重试。
+默认配置会编译 Neo4j 和 Ladybug。首次编译嵌入式依赖时会调用 CMake，请查看终端中的编译进度。窗口打开后检查左侧是否显示对应引擎。若仅需验证 Neo4j 代码，可在仓库根目录单独运行以下命令，它不会启动窗口。
 
-## 6、验证安装
+```bash
+cargo check --manifest-path src-tauri/Cargo.toml --no-default-features --features neo4j
+```
 
-编译成功后，应用窗口会自动弹出。侧边栏应显示数据库连接面板，可选择 Ladybug 或 Neo4j 引擎进行连接测试。
+切换数据库构建组合见 [Feature Flags](../04-modules/04-build-system/02-feature-flags.md)。
 
 ---
 - 上一篇：[03-tech-stack.md](../01-overview/03-tech-stack.md)

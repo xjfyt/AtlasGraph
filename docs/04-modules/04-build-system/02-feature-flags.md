@@ -18,7 +18,7 @@ kuzu = ["dep:kuzu"]             # Kuzu 嵌入式驱动
 
 ```toml
 [dependencies]
-neo4rs = { version = "0.8", optional = true }
+neo4rs = { version = "=0.9.0-rc.12", optional = true }
 lbug = { version = "0.15.3", optional = true }
 kuzu = { version = "0.11.3", optional = true }
 ```
@@ -27,13 +27,15 @@ kuzu = { version = "0.11.3", optional = true }
 
 | neo4j | lbug | kuzu | 结果 | 说明 |
 |:-----:|:----:|:----:|------|------|
-| ✓ | ✓ | | 编译成功 | **默认组合** |
-| ✓ | | ✓ | 编译成功 | 远程 + Kuzu |
-| ✓ | | | 编译成功 | 仅远程 |
-| | ✓ | | 编译成功 | 仅 Ladybug |
-| | | ✓ | 编译成功 | 仅 Kuzu |
-| | ✓ | ✓ | **编译失败** | 符号冲突 |
-| ✓ | ✓ | ✓ | **编译失败** | 符号冲突 |
+| ✓ | ✓ | | 可配置 | **默认组合** |
+| ✓ | | ✓ | 可配置 | 远程 + Kuzu |
+| ✓ | | | 可配置 | 仅远程 |
+| | ✓ | | 可配置 | 仅 Ladybug |
+| | | ✓ | 可配置 | 仅 Kuzu |
+| | ✓ | ✓ | **禁止组合** | 符号冲突 |
+| ✓ | ✓ | ✓ | **禁止组合** | 符号冲突 |
+
+上表表示代码允许的特性组合。实际可用的安装包还取决于目标平台及发布工作流。Web 服务不会读取 Cargo 特性，连接的数据库由环境变量配置。
 
 ## 3、互斥约束实现
 
@@ -81,7 +83,7 @@ pub mod lbug;
 ```rust
 pub struct AppState {
     #[cfg(feature = "neo4j")]
-    pub neo4j_graph: Arc<Mutex<Option<neo4rs::Graph>>>,
+    neo4j_graph: Arc<Mutex<Option<neo4j::Session>>>,
     #[cfg(feature = "lbug")]
     pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
     #[cfg(feature = "kuzu")]
@@ -94,7 +96,7 @@ pub struct AppState {
 ### （3）match 分支条件编译
 
 ```rust
-match db_type.as_str() {
+match db_type {
     #[cfg(feature = "neo4j")]
     "neo4j" => neo4j::connect(state, req).await,
     #[cfg(feature = "lbug")]
@@ -112,11 +114,14 @@ match db_type.as_str() {
 ```rust
 #[tauri::command]
 async fn get_supported_dbs() -> Result<Vec<String>, String> {
-    let mut dbs = Vec::new();
-    #[cfg(feature = "neo4j")] dbs.push("neo4j".to_string());
-    #[cfg(feature = "lbug")]  dbs.push("lbug".to_string());
-    #[cfg(feature = "kuzu")]  dbs.push("kuzu".to_string());
-    Ok(dbs)
+    Ok(vec![
+        #[cfg(feature = "neo4j")]
+        "neo4j".to_string(),
+        #[cfg(feature = "lbug")]
+        "lbug".to_string(),
+        #[cfg(feature = "kuzu")]
+        "kuzu".to_string(),
+    ])
 }
 ```
 
@@ -124,11 +129,11 @@ async fn get_supported_dbs() -> Result<Vec<String>, String> {
 
 | Crate | 版本 | 说明 |
 |-------|------|------|
-| `neo4rs` | 0.8 | Neo4j Bolt 协议客户端 |
+| `neo4rs` | 0.9.0-rc.12 | Neo4j Bolt 协议客户端 |
 | `lbug` | 0.15.3 | Ladybug 嵌入式图数据库 |
 | `kuzu` | 0.11.3 | Kuzu 嵌入式图数据库 |
 
-版本锁定在 `Cargo.toml` 中显式指定，避免因 semver 兼容性导致的意外升级。
+`Cargo.toml` 定义版本要求，`Cargo.lock` 记录实际解析结果。`neo4rs` 使用精确版本约束，升级驱动前请运行[真实数据库集成测试](../../03-database-engines/02-neo4j.md)。
 
 ## 6、Release 优化
 
@@ -141,7 +146,7 @@ opt-level = "z"       # 体积优化
 strip = true          # 剥离调试信息
 ```
 
-开发模式下对 lbug 和 kuzu 使用最高优化（因为它们包含大量 C++ 代码，debug 模式下性能极差）：
+开发模式下，两个嵌入式依赖各自使用以下优化配置。
 
 ```toml
 [profile.dev.package.lbug]
@@ -160,7 +165,7 @@ debug = false
 ```json
 {
     "atlasConfig": {
-        "features": ["neo4j", "kuzu"]    // 切换为 Neo4j + Kuzu
+        "features": ["neo4j", "kuzu"]
     }
 }
 ```

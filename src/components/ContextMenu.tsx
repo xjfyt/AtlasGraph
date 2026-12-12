@@ -1,85 +1,82 @@
-import { Maximize, EyeOff, PinOff, Link, Undo2, Trash2, PlusSquare, Eraser } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { Maximize, EyeOff, Link, Unlink, Trash2, PlusSquare, Eraser } from "lucide-react";
 import { useUIStore } from "../store/uiStore";
+import { useGraphStore } from "../store/graphStore";
 
-export interface ContextMenuProps {
+interface ContextMenuProps {
   handleMenuItemClick: (action: string) => void;
+  canEdit: boolean;
 }
 
-export default function ContextMenu({ handleMenuItemClick }: ContextMenuProps) {
-  const { contextMenu, setContextMenu } = useUIStore();
+export default function ContextMenu({ handleMenuItemClick, canEdit }: ContextMenuProps) {
+  const { contextMenu, setContextMenu, setDetail } = useUIStore();
+  const menu = useRef<HTMLDivElement>(null);
+  const edges = useGraphStore(state => state.graphData.edges);
+  const drafts = useGraphStore(state => state.tempData);
+  const isDraft = contextMenu && (contextMenu.type === "node" ? drafts.nodes : drafts.edges)
+    .some(item => String(item.id) === contextMenu.id);
 
-  if (!contextMenu) return null;
+  useLayoutEffect(() => {
+    if (!contextMenu || !menu.current) return;
+    const element = menu.current;
+    // Container queries create a containing block even for position:fixed.
+    const rect = element.getBoundingClientRect();
+    element.style.left = `${Math.max(6, Math.min(contextMenu.x, innerWidth - rect.width - 6)) - rect.left}px`;
+    element.style.top = `${Math.max(6, Math.min(contextMenu.y, innerHeight - rect.height - 6)) - rect.top}px`;
+    const dismiss = (event: PointerEvent) => {
+      if (!element.contains(event.target as Node)) setContextMenu(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
+    document.addEventListener("pointerdown", dismiss, true);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [contextMenu, setContextMenu]);
+
+  if (!contextMenu || isDraft) return null;
+  const { type, id } = contextMenu;
+  const related = type === "node" ? edges.filter(e => String(e.source) === id || String(e.target) === id).length : 0;
+  const name = type === "node" ? "节点" : "关系";
   return (
     <div
-      className="context-menu"
-      style={{
-        position: 'fixed',
-        left: contextMenu.x,
-        top: contextMenu.y,
-        zIndex: 100,
-        background: 'var(--bg-primary)',
-        boxShadow: 'var(--shadow-lg)',
-        borderRadius: '8px',
-        padding: '8px 0',
-        minWidth: '220px',
-        border: '1px solid var(--border)'
-      }}
-      onContextMenu={(e) => { e.preventDefault(); setContextMenu(null); }}
+      ref={menu} key={`${contextMenu.x}:${contextMenu.y}`}
+      className="context-menu fixed left-0 top-0 z-[100] bg-bg-card rounded-lg py-1.5 min-w-[184px] border border-border-primary shadow-lg"
+      onContextMenu={e => { e.preventDefault(); setContextMenu(null); }}
     >
-      {contextMenu.type === "node" ? (
+      {type === "canvas" ? (
         <>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("expand")}>
-            <Maximize size={16} /> 展开选中节点
-          </button>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("dismiss")}>
-            <EyeOff size={16} /> 隐藏选中节点
-          </button>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("unpin")}>
-            <PinOff size={16} /> 取消固定
-          </button>
-          <div className="context-menu-divider" />
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("show_rels")}>
-            <Link size={16} /> 显示所有关系
-          </button>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("undo_connect")}>
-            <Undo2 size={16} /> 隐藏关联关系
-            <span style={{ fontSize: 11, color: 'var(--text-faint)', marginLeft: 'auto' }}>
-              隐藏 {contextMenu.edgeCount || 0} 个关系
-            </span>
-          </button>
-          <div className="context-menu-divider" />
-          <button className="context-menu-item delete" style={{ color: 'var(--error-text)' }} onClick={() => handleMenuItemClick("delete_db")}>
-            <Trash2 size={16} /> 删除节点
-          </button>
-        </>
-      ) : contextMenu.type === "edge" ? (
-        <>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("dismiss")}>
-            <EyeOff size={16} /> 隐藏选中关系
-          </button>
-          <div className="context-menu-divider" />
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("show_rels")}>
-            <Link size={16} /> 显示所有关系
-          </button>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("undo_connect")}>
-            <Undo2 size={16} /> 撤销连接
-          </button>
-          <div className="context-menu-divider" />
-          <button className="context-menu-item delete" style={{ color: 'var(--error-text)' }} onClick={() => handleMenuItemClick("delete_db")}>
-            <Trash2 size={16} /> 删除关系
-          </button>
-        </>
-      ) : contextMenu.type === "canvas" ? (
-        <>
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("add_node")}>
+          {canEdit && <button className="context-menu-item" onClick={() => handleMenuItemClick("add_node")}>
             <PlusSquare size={16} /> 添加新节点
-          </button>
-          <div className="context-menu-divider" />
-          <button className="context-menu-item" onClick={() => handleMenuItemClick("clear_canvas")}>
+          </button>}
+          <button className="context-menu-item" onClick={() => { setDetail(null); handleMenuItemClick("clear_canvas"); }}>
             <Eraser size={16} /> 清空当前画布
           </button>
         </>
-      ) : null}
+      ) : (
+        <>
+          {type === "node" ? <button className="context-menu-item" onClick={() => handleMenuItemClick("expand")}>
+            <Maximize size={16} /> 展开选中节点
+          </button> : <button className="context-menu-item" onClick={() => handleMenuItemClick("show_rels")}>
+            <Link size={16} /> 展开两端邻居
+          </button>}
+          <button className="context-menu-item" onClick={() => { setDetail(null); handleMenuItemClick("dismiss"); }}>
+            <EyeOff size={16} /> 隐藏选中{name}
+          </button>
+          {!!related && <button className="context-menu-item" onClick={() => { setDetail(null); handleMenuItemClick("undo_connect"); }}>
+            <Unlink size={16} /> 隐藏关联关系（{related}）
+          </button>}
+          {canEdit && <>
+            <div className="context-menu-divider" />
+            <button className="context-menu-item delete" style={{ color: "var(--error-text)" }} onClick={() => handleMenuItemClick("delete_db")}>
+              <Trash2 size={16} /> 删除{name}
+            </button>
+          </>}
+        </>
+      )}
     </div>
   );
 }

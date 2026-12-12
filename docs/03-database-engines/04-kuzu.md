@@ -1,119 +1,51 @@
 # 四、Kuzu 本地嵌入式驱动
 
-> **对应代码**：`src-tauri/src/database/kuzu.rs`
-> **维护提示**：Kuzu 驱动逻辑变更时同步更新本文档。
+> **对应代码** `src-tauri/src/database/kuzu.rs`、`src-tauri/src/database/embedded.rs`、`src/components/engines/KuzuForm.tsx`
+>
+> **维护提示** Kuzu 版本、文件选择方式或共享驱动变化时同步更新本页。
 
-## 1、概述
+## 1、选择包含 Kuzu 的桌面构建
 
-Kuzu 是一款本地嵌入式分析型极速关系图数据库。通过 `kuzu` crate（v0.11.3）直接在进程内操作数据库目录，无需独立服务端进程。Kuzu 驱动的代码结构与 Ladybug 驱动高度相似（Ladybug 派生自 Kuzu），主要差异在 crate 名称和部分 API 细节。
+若连接面板只有 Neo4j 和 Ladybug，请改用带 `kuzu` 标记的桌面包。源码构建时修改根目录 `package.json` 的 `atlasConfig.features`，例如以下组合。
 
-## 2、连接流程
-
-```rust
-// kuzu::connect() 核心逻辑
-pub async fn connect(state: &AppState, req: &ConnectRequest) -> Result<ConnectResponse, AppError> {
-    // 1. 校验路径非空
-    // 2. 自动创建父目录（如不存在）
-    // 3. 若路径不存在且只读模式 → 先创建空库再以只读打开
-    // 4. Database::new(path, SystemConfig::default().read_only(read_only))
-    // 5. 写入 AppState.kuzu_db 和 connection_info
+```json
+{
+  "atlasConfig": {
+    "features": ["neo4j", "kuzu"]
+  }
 }
 ```
 
-### （1）连接参数
+执行 `npm run app:dev` 或 `npm run app:build`。使用 Cargo 单独检查时必须关闭包含 `lbug` 的默认特性。
 
-| 参数 | 来源 | 默认值 | 说明 |
-|------|------|--------|------|
-| `kuzu_path` | `ConnectRequest.kuzu_path` | `./data/db/graph.kuzu` | 数据库目录路径 |
-| `read_only` | `ConnectRequest.read_only` | `false` | 是否只读模式 |
-
-### （2）与 Ladybug 的差异
-
-| 差异点 | Ladybug | Kuzu |
-|--------|---------|------|
-| 默认路径后缀 | `.lbug` | `.kuzu` |
-| 连接验证 | 执行验证查询 | 不执行验证查询 |
-| 写后 CHECKPOINT | 自动执行 | 不执行 |
-| Crate 版本 | `lbug` 0.15.3 | `kuzu` 0.11.3 |
-| `Connection::new` | 需要 `&Database` 引用 | 需要 `&Database` 引用 |
-
-## 3、查询执行
-
-```rust
-// kuzu::execute()
-let conn = Connection::new(db)?;
-let result = conn.query(cypher)?;
-// 遍历 result 中的行和值，提取节点和关系
+```bash
+cargo check --manifest-path src-tauri/Cargo.toml --no-default-features --features kuzu
 ```
 
-查询执行逻辑与 Ladybug 完全一致，使用相同的 `traverse_value()`、`extract_node()`、`extract_rel()` 函数模式。唯一的区别是使用 `kuzu::Value`、`kuzu::NodeVal`、`kuzu::RelVal` 类型。
+## 2、连接和验证
 
-### （1）结果解析
+1. 在桌面端选择 Kuzu。输入与当前 Kuzu 版本匹配的数据库路径，默认值为 `./data/db/graph.kuzu`。也可以点击文件按钮选择已有的 Kuzu 数据库文件。
+2. 浏览已有数据时可勾选“以只读模式打开”。路径不存在时只读连接会失败。读写模式下才会尝试创建空库。
+3. 连接后运行 `RETURN 1 AS ok`，Table 应显示一列 `ok`。再执行 `CALL show_tables() RETURN name, type` 检查表结构。
+4. 空库可以按 [Ladybug 的建表示例](./03-ladybug.md)逐条创建 `Person`、`City` 和 `LIVES_IN`。不要把一个引擎的文件直接当成另一个引擎的库打开。
 
-| KuzuValue 类型 | 处理方式 |
-|---------------|---------|
-| `Node(n_val)` | 提取为 `GraphNode` |
-| `Rel(r_val)` | 提取为 `GraphEdge` |
-| `RecursiveRel { nodes, rels }` | 递归提取路径中的节点和关系 |
-| `List` / `Array` | 递归遍历子元素 |
-| `Struct` / `Map` | 递归遍历字段/键值对 |
-| `Union { value, .. }` | 递归处理内部值 |
-| 其他标量 | 忽略 |
+## 3、查询和编辑
 
-### （2）节点 ID 格式
+Kuzu 和 Ladybug 共用 `embedded.rs`。`kuzu.rs` 读取 `kuzu_path` 和 `read_only`，然后调用共享的连接、查询、统计实现。嵌入式库里的节点标签和关系类型需要对应已定义的表，属性应符合列类型及主键约束。
 
-与 Ladybug 相同，使用 `table_id:offset` 格式：
+查询关系时建议同时返回内部 ID，便于区分连接相同端点的同类型关系。
 
-```rust
-GraphNode {
-    id: format!("{}:{}", node.get_node_id().table_id, node.get_node_id().offset),
-}
+```cypher
+MATCH (a)-[r]->(b)
+RETURN a, r, b, id(r) AS atlas_rel_id
+LIMIT 25
 ```
 
-## 4、Schema 统计
+优先使用“图谱概览”中的关系入口，客户端会加入所需的 ID 列。若现有查询仅返回路径或没有可用的关系内部 ID，应重新查询后再编辑。遇到锁冲突时，先断开其他占用库文件的连接。
 
-```rust
-// kuzu::get_schema_stats()
-conn.query("CALL show_tables() RETURN *")
-// 与 Ladybug 相同的逻辑：解析 NODE/REL 表，逐一统计计数
-```
+## 4、给驱动维护者
 
-## 5、Kuzu 与 Ladybug 的代码复用
-
-由于 Ladybug 派生自 Kuzu，两者的驱动代码结构几乎完全相同。主要差异点：
-
-| 文件 | 差异 |
-|------|------|
-| `lbug.rs` | `use lbug::{Connection, Database, ...}` |
-| `kuzu.rs` | `use kuzu::{Connection, Database, ...}` |
-| `lbug.rs` → `execute()` | 写查询后执行 `CHECKPOINT` |
-| `kuzu.rs` → `execute()` | 不执行 `CHECKPOINT` |
-| `lbug.rs` → `connect()` | 非新建库时执行验证查询 |
-| `kuzu.rs` → `connect()` | 不执行验证查询 |
-
-如果未来需要大幅修改驱动逻辑，建议考虑抽取公共 trait 或宏来减少重复代码。
-
-## 6、并发限制
-
-Kuzu 的并发模型与 Ladybug 相同：
-
-| 模式 | 说明 |
-|------|------|
-| 1 个读写实例 | 独占访问 |
-| 多个只读实例 | 共享访问 |
-| 1 读写 + N 只读 | **不支持** |
-
-## 7、前端适配
-
-Kuzu 的前端处理逻辑与 Ladybug 完全共享。`lbugOffset()` 函数名虽然包含 "lbug"，但实际上适用于所有 `table_id:offset` 格式的 ID，包括 Kuzu。
-
-在 `App.tsx` 中，Ladybug 和 Kuzu 共用同一套 Cypher 构建逻辑：
-
-```typescript
-// dbType === "lbug" 或 "kuzu" 时使用相同的 ID 定位方式
-const off = lbugOffset(id);
-`MATCH (n) WHERE offset(id(n)) = ${off} ...`
-```
+`embedded.rs` 根据编译特性把选中的 crate 作为 `engine` 导入。同步操作由 `spawn_blocking` 调度，`with_connection` 在工作线程内获取对应库的锁。更改值转换、内部 ID 或统计逻辑后，请分别编译两个引擎并运行对应测试，避免一个特性的代码变更破坏另一种构建。
 
 ---
 - 上一篇：[03-ladybug.md](./03-ladybug.md)

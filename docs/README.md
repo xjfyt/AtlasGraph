@@ -1,6 +1,6 @@
 # AtlasGraph 文档索引
 
-> **项目**：AtlasGraph v0.1.7 — 跨平台知识图谱可视化、管理与编辑桌面工具
+> **项目**：AtlasGraph 主分支 · 桌面和 Web 知识图谱工具
 > **许可**：MIT License
 > **维护提示**：文档与代码同步更新，修改功能时请同步修订对应文档。
 
@@ -10,6 +10,11 @@
 
 | 章节 | 文件 | 说明 |
 |------|------|------|
+| **使用手册** | [图文操作手册](07-user-guide/01-manual.md) | 连接数据库、查图、编辑、导出和本地库实操 |
+| | [Web 与 Docker 部署](07-user-guide/02-web.md) | 演示环境、共享浏览、账号登录和反向代理 |
+| | [验收与复测](07-user-guide/03-verification.md) | 自动测试、实测范围和已知限制 |
+| | [Android 使用说明](07-user-guide/04-android.md) | 手机和平板操作及真机验证 |
+| | [旧版 Wiki 对照索引](wiki/README.md) | 历史材料与现行文档对照 |
 | **概述** | `01-overview/` | 项目介绍、整体架构、技术栈 |
 | | [01-introduction.md](./01-overview/01-introduction.md) | 项目定位与核心能力 |
 | | [02-architecture.md](./01-overview/02-architecture.md) | 前后端分层架构与数据流 |
@@ -34,7 +39,7 @@
 | | [01-overview.md](./04-modules/03-frontend/01-overview.md) | 前端目录结构与职责 |
 | | [02-components.md](./04-modules/03-frontend/02-components.md) | 组件树与交互流程 |
 | | [03-state-management.md](./04-modules/03-frontend/03-state-management.md) | Zustand 状态管理 |
-| | [04-graph-canvas.md](./04-modules/03-frontend/04-graph-canvas.md) | @neo4j-nvl 图谱画布 |
+| | [04-graph-canvas.md](./04-modules/03-frontend/04-graph-canvas.md) | Cytoscape.js 图谱画布 |
 | | [05-theme-system.md](./04-modules/03-frontend/05-theme-system.md) | CSS 变量主题系统 |
 | **构建系统** | `04-modules/04-build-system/` | 编译流水线与特性开关 |
 | | [01-overview.md](./04-modules/04-build-system/01-overview.md) | 构建流程总览 |
@@ -51,6 +56,8 @@
 ## 二、推荐阅读路径
 
 ### 新手入门
+
+直接从 [操作手册](07-user-guide/01-manual.md) 开始，或用 [Docker 演示](07-user-guide/02-web.md) 创建练习数据。
 
 1. [01-introduction.md](./01-overview/01-introduction.md) — 了解项目定位
 2. [01-build.md](./02-getting-started/01-build.md) — 搭建开发环境
@@ -72,6 +79,8 @@
 4. [05-theme-system.md](./04-modules/03-frontend/05-theme-system.md) — 主题定制
 
 ### 运维与排障
+
+优先查阅 [Web 部署与接入](07-user-guide/02-web.md) 和 [验收记录](07-user-guide/03-verification.md)。
 
 1. [02-run-and-deploy.md](./02-getting-started/02-run-and-deploy.md) — 打包发布
 2. [02-troubleshooting.md](./05-maintenance/02-troubleshooting.md) — 常见问题

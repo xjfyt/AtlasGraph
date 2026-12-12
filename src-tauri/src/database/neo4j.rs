@@ -1,201 +1,426 @@
-use super::{AppState, ConnectRequest, ConnectResponse, DatabaseInfo, GraphData, GraphEdge, GraphNode, ItemCount, SchemaStats, AppError};
-use neo4rs::{query, BoltType, ConfigBuilder, Graph};
-use serde_json::{json, Value};
+use super::{
+    integer_value, AppError, AppState, ConnectRequest, ConnectResponse, DatabaseInfo, GraphData,
+    GraphEdge, GraphNode, ItemCount, SchemaStats,
+};
+use neo4rs::{query, BoltMap, BoltNode, BoltPath, BoltType, ConfigBuilder, Graph, Row};
+use serde::{de::IntoDeserializer, Deserialize};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashSet};
+
+// 连接池与当前数据库必须一起切换，其他引擎的连接不能改写这个数据库名。
+#[derive(Clone)]
+pub(super) struct Session {
+    graph: Graph,
+    database: String,
+}
+
+fn disconnected() -> AppError {
+    AppError::ConnectionError("Neo4j 连接已断开，请重新连接".into())
+}
+
+fn query_error(e: impl std::fmt::Display) -> AppError {
+    AppError::QueryError(e.to_string())
+}
+
+async fn verify(graph: &Graph, database: &str) -> Result<(), AppError> {
+    if database.is_empty() || database.eq_ignore_ascii_case("system") {
+        return Err(AppError::InvalidOperation("请选择业务数据库".into()));
+    }
+    graph
+        .run_on(database, query("RETURN 1 AS ping"))
+        .await
+        .map_err(|e| AppError::ConnectionError(format!("连接数据库 {database} 失败: {e}")))
+}
 
 pub async fn connect(state: &AppState, req: &ConnectRequest) -> Result<ConnectResponse, AppError> {
     let uri = req.uri.as_deref().unwrap_or("").trim();
     let user = req.user.as_deref().unwrap_or("neo4j").trim();
-    let password = req.password.as_deref().unwrap_or("").trim();
+    let password = req.password.as_deref().unwrap_or("");
     let database = req.database.as_deref().unwrap_or("neo4j").trim();
 
-    if uri.is_empty() { return Err(AppError::ConnectionError("连接 URI 不能为空".into())); }
-    if password.is_empty() { return Err(AppError::ConnectionError("密码不能为空".into())); }
-
-    let config = ConfigBuilder::default().uri(uri).user(user).password(password).db(database).build()
-        .map_err(|e| AppError::SystemError(format!("配置错误: {}", e)))?;
-
-    let graph = Graph::connect(config).await.map_err(|e| AppError::ConnectionError(format!("Neo4j 连接失败: {}", e)))?;
-
-    let mut result = graph.execute(query("RETURN 1 AS ping")).await.map_err(|e| AppError::ConnectionError(format!("连接验证失败: {}", e)))?;
-    let _row = result.next().await.map_err(|e| AppError::ConnectionError(format!("连接验证失败: {}", e)))?;
-
-    {
-        let mut g = state.neo4j_graph.lock().await;
-        *g = Some(graph);
+    if uri.is_empty() {
+        return Err(AppError::ConnectionError("连接 URI 不能为空".into()));
     }
-    {
-        let mut info = state.connection_info.lock().await;
-        info.is_neo4j = true;
-        info.db_type = "neo4j".to_string();
-        info.connected = true;
-        info.read_only = false;
-        info.uri = uri.to_string();
-        info.user = user.to_string();
-        info.database = database.to_string();
+    if password.is_empty() {
+        return Err(AppError::ConnectionError("密码不能为空".into()));
     }
+
+    let config = ConfigBuilder::default()
+        .uri(uri)
+        .user(user)
+        .password(password)
+        .db(database)
+        .build()
+        .map_err(|e| AppError::SystemError(format!("配置错误: {e}")))?;
+    let graph = Graph::connect(config)
+        .map_err(|e| AppError::ConnectionError(format!("Neo4j 连接失败: {e}")))?;
+
+    verify(&graph, database).await?;
+    *state.neo4j_graph.lock().await = Some(Session {
+        graph,
+        database: database.to_owned(),
+    });
+
     Ok(ConnectResponse {
-        message: format!("已成功连接到 Neo4j ({}@{})", database, uri),
+        message: format!("已成功连接到 Neo4j ({database}@{uri})"),
         read_only: false,
         auto_created: false,
     })
 }
 
 pub async fn execute(state: &AppState, cypher: &str) -> Result<GraphData, AppError> {
-    let db = { state.connection_info.lock().await.database.clone() };
-    let graph_lock = state.neo4j_graph.lock().await;
-    let graph = graph_lock.as_ref().ok_or_else(|| AppError::ConnectionError("Neo4j 连接已断开，请重新连接".into()))?;
-    if super::is_write_query(cypher) { return execute_write(graph, &db, cypher).await; }
-
-    let mut result = graph.execute_on(&db, query(cypher)).await.map_err(|e| AppError::QueryError(format!("查询执行失败: {}", e)))?;
-    let mut nodes: Vec<GraphNode> = Vec::new(); let mut edges: Vec<GraphEdge> = Vec::new();
-    let mut seen_node_ids = std::collections::HashSet::new(); let mut seen_edge_ids = std::collections::HashSet::new();
-    let aliases = super::extract_return_aliases(cypher);
-    while let Ok(Some(row)) = result.next().await {
-        process_row(&row, &aliases, &mut nodes, &mut edges, &mut seen_node_ids, &mut seen_edge_ids);
+    let guard = state.neo4j_graph.lock().await;
+    let session = guard.as_ref().ok_or_else(disconnected)?;
+    // 单条语句由 Bolt 自动提交。必须完整消费结果流，以捕获 PULL 阶段的运行时错误。
+    let mut stream = session
+        .graph
+        .execute_on(session.database.as_str(), query(cypher))
+        .await
+        .map_err(query_error)?;
+    let mut result = QueryResult::default();
+    while let Some(row) = stream.next().await.map_err(query_error)? {
+        result.push_row(&row)?;
     }
-    Ok(GraphData { nodes, edges })
-}
-
-async fn execute_write(graph: &Graph, db: &str, cypher: &str) -> Result<GraphData, AppError> {
-    let mut txn = graph.start_txn_on(db.to_string()).await.map_err(|e| AppError::SystemError(format!("开启事务失败: {}", e)))?;
-    let mut nodes: Vec<GraphNode> = Vec::new(); let mut edges: Vec<GraphEdge> = Vec::new();
-    let mut seen_node_ids = std::collections::HashSet::new(); let mut seen_edge_ids = std::collections::HashSet::new();
-    let aliases = super::extract_return_aliases(cypher);
-    {
-        let mut stream = txn.execute(query(cypher)).await.map_err(|e| AppError::QueryError(format!("查询执行失败: {}", e)))?;
-        loop {
-            match stream.next(txn.handle()).await {
-                Ok(Some(row)) => process_row(&row, &aliases, &mut nodes, &mut edges, &mut seen_node_ids, &mut seen_edge_ids),
-                Ok(None) => break,
-                Err(e) => { let _ = txn.rollback().await; return Err(AppError::QueryError(format!("查询执行失败: {}", e))); }
-            }
-        }
-    }
-    txn.commit().await.map_err(|e| AppError::SystemError(format!("提交事务失败: {}", e)))?;
-    Ok(GraphData { nodes, edges })
+    Ok(result.data)
 }
 
 pub async fn list_databases(state: &AppState) -> Result<Vec<DatabaseInfo>, AppError> {
-    let graph_lock = state.neo4j_graph.lock().await;
-    let graph = graph_lock.as_ref().ok_or_else(|| AppError::ConnectionError("Neo4j 连接不存在".into()))?;
-    let mut result = graph.execute_on("system", query("SHOW DATABASES")).await.map_err(|e| AppError::QueryError(format!("查询数据库列表失败: {}", e)))?;
+    let guard = state.neo4j_graph.lock().await;
+    let session = guard.as_ref().ok_or_else(disconnected)?;
+    let mut stream = session
+        .graph
+        .execute_on("system", query("SHOW DATABASES"))
+        .await
+        .map_err(query_error)?;
     let mut databases = Vec::new();
-    while let Ok(Some(row)) = result.next().await {
-        let name: String = row.get("name").unwrap_or_default();
-        let is_default: bool = row.get("default").unwrap_or(false);
-        let status: String = row.get("currentStatus").unwrap_or_default();
-        if name == "system" { continue; }
-        databases.push(DatabaseInfo { name, is_default, status });
+    while let Some(row) = stream.next().await.map_err(query_error)? {
+        let name: String = row.get("name").map_err(query_error)?;
+        if name != "system" {
+            databases.push(DatabaseInfo {
+                name,
+                is_default: row.get("default").map_err(query_error)?,
+                status: row.get("currentStatus").map_err(query_error)?,
+            });
+        }
     }
     if databases.is_empty() {
-        databases.push(DatabaseInfo { name: "neo4j".into(), is_default: true, status: "online".into() });
+        databases.push(DatabaseInfo {
+            name: session.database.clone(),
+            is_default: true,
+            status: "online".into(),
+        });
     }
     Ok(databases)
 }
 
 pub async fn switch_database(state: &AppState, db_name: &str) -> Result<String, AppError> {
-    {
-        let mut ci = state.connection_info.lock().await;
-        ci.database = db_name.to_string();
+    let mut guard = state.neo4j_graph.lock().await;
+    let session = guard.as_mut().ok_or_else(disconnected)?;
+    let db_name = db_name.trim();
+    verify(&session.graph, db_name).await?;
+    session.database = db_name.to_owned();
+    Ok(format!("已切换到数据库: {db_name}"))
+}
+
+impl Session {
+    async fn counts(&self, cypher: &str) -> Result<Vec<ItemCount>, AppError> {
+        let mut stream = self
+            .graph
+            .execute_on(self.database.as_str(), query(cypher))
+            .await
+            .map_err(query_error)?;
+        let mut items = Vec::new();
+        while let Some(row) = stream.next().await.map_err(query_error)? {
+            items.push(ItemCount {
+                name: row.get("name").map_err(query_error)?,
+                count: row.get("c").map_err(query_error)?,
+            });
+        }
+        Ok(items)
     }
-    Ok(format!("已切换到数据库: {}", db_name))
 }
 
 pub async fn get_schema_stats(state: &AppState) -> Result<SchemaStats, AppError> {
-    let mut stats = SchemaStats { total_nodes: 0, total_edges: 0, labels: Vec::new(), rel_types: Vec::new() };
-    let db = { state.connection_info.lock().await.database.clone() };
-    let graph_lock = state.neo4j_graph.lock().await;
-    let graph = graph_lock.as_ref().ok_or_else(|| AppError::ConnectionError("Neo4j 连接已断开".into()))?;
-    if let Ok(mut res) = graph.execute_on(&db, query("MATCH (n) RETURN count(n) AS c")).await {
-        if let Ok(Some(row)) = res.next().await { stats.total_nodes = row.get("c").unwrap_or(0); }
-    }
-    if let Ok(mut res) = graph.execute_on(&db, query("MATCH ()-[r]->() RETURN count(r) AS c")).await {
-        if let Ok(Some(row)) = res.next().await { stats.total_edges = row.get("c").unwrap_or(0); }
-    }
-    if let Ok(mut res) = graph.execute_on(&db, query("MATCH (n) WITH labels(n) AS labels UNWIND labels AS label RETURN label, count(*) AS c")).await {
-        while let Ok(Some(row)) = res.next().await { stats.labels.push(ItemCount { name: row.get("label").unwrap_or_default(), count: row.get("c").unwrap_or(0) }); }
-    }
-    if let Ok(mut res) = graph.execute_on(&db, query("MATCH ()-[r]->() RETURN type(r) AS type, count(*) AS c")).await {
-        while let Ok(Some(row)) = res.next().await { stats.rel_types.push(ItemCount { name: row.get("type").unwrap_or_default(), count: row.get("c").unwrap_or(0) }); }
-    }
-    stats.labels.sort_by(|a, b| b.count.cmp(&a.count).then(a.name.cmp(&b.name)));
-    stats.rel_types.sort_by(|a, b| b.count.cmp(&a.count).then(a.name.cmp(&b.name)));
-    Ok(stats)
+    // 概览可能需要扫描全库，只取连接和库名的快照，首屏预览无需等待统计结束。
+    let session = state
+        .neo4j_graph
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(disconnected)?;
+    // 节点可能有多个标签或没有标签，不能将标签数简单累加。
+    let mut stream = session
+        .graph
+        .execute_on(
+            session.database.as_str(),
+            query("MATCH (n) RETURN count(n) AS c"),
+        )
+        .await
+        .map_err(query_error)?;
+    let total_nodes = stream
+        .next()
+        .await
+        .map_err(query_error)?
+        .ok_or_else(|| query_error("查询节点总数未返回结果"))?
+        .get("c")
+        .map_err(query_error)?;
+    drop(stream);
+    let labels = session
+        .counts(
+            "MATCH (n) UNWIND labels(n) AS name RETURN name, count(*) AS c ORDER BY c DESC, name",
+        )
+        .await?;
+    let rel_types = session
+        .counts("MATCH ()-[r]->() RETURN type(r) AS name, count(*) AS c ORDER BY c DESC, name")
+        .await?;
+    Ok(SchemaStats {
+        total_nodes,
+        total_edges: rel_types.iter().map(|item| item.count).sum(),
+        labels,
+        rel_types,
+    })
 }
 
-// ==== 帮助方法 ====
-fn process_row(
-    row: &neo4rs::Row, aliases: &[String], nodes: &mut Vec<GraphNode>, edges: &mut Vec<GraphEdge>,
-    seen_node_ids: &mut std::collections::HashSet<String>, seen_edge_ids: &mut std::collections::HashSet<String>,
-) {
-    for col in aliases {
-        if let Ok(node) = row.get::<neo4rs::Node>(col) {
-            let id_val = node.id().to_string();
-            if seen_node_ids.insert(id_val.clone()) { nodes.push(extract_node(&node)); }
+#[derive(Default)]
+struct QueryResult {
+    data: GraphData,
+    node_ids: HashSet<String>,
+    edge_ids: HashSet<String>,
+}
+
+impl QueryResult {
+    fn push_row(&mut self, row: &Row) -> Result<(), AppError> {
+        // neo4rs 只公开无序映射。用真实列名排序，无需解析 RETURN、别名、通配符或子查询。
+        let fields = row
+            .to_strict::<BTreeMap<String, BoltType>>()
+            .map_err(query_error)?;
+        if self.data.rows.is_empty() {
+            self.data.columns = fields.keys().cloned().collect();
         }
-        if let Ok(rel) = row.get::<neo4rs::Relation>(col) {
-            let rel_id = rel.id().to_string();
-            if seen_edge_ids.insert(rel_id.clone()) {
-                edges.push(GraphEdge { id: rel_id, source: rel.start_node_id().to_string(), target: rel.end_node_id().to_string(), label: rel.typ().to_string(), properties: extract_rel_props(&rel) });
-            }
+        let cells = fields
+            .values()
+            .map(|v| self.value(v))
+            .collect::<Result<_, _>>()?;
+        self.data.rows.push(cells);
+        Ok(())
+    }
+
+    fn node(&mut self, node: &BoltNode) -> Result<GraphNode, AppError> {
+        let mut props = self.properties(&node.properties)?;
+        let labels = node
+            .labels
+            .value
+            .iter()
+            .filter_map(|item| match item {
+                BoltType::String(s) => Some(s.value.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        props.insert("_labels".to_owned(), json!(labels));
+        let node = GraphNode {
+            id: node.id.value.to_string(),
+            properties: Value::Object(props),
+        };
+        if self.node_ids.insert(node.id.clone()) {
+            self.data.nodes.push(node.clone());
         }
-        if let Ok(path) = row.get::<neo4rs::Path>(col) {
-            let path_nodes = path.nodes();
-            let path_rels = path.rels();
-            for node in &path_nodes {
-                let id_val = node.id().to_string();
-                if seen_node_ids.insert(id_val.clone()) { nodes.push(extract_node(node)); }
-            }
-            for (i, rel) in path_rels.iter().enumerate() {
-                let rel_id = rel.id().to_string();
-                if i >= path_nodes.len() || i + 1 >= path_nodes.len() { continue; }
-                if seen_edge_ids.insert(rel_id.clone()) {
-                    edges.push(GraphEdge { id: rel_id, source: path_nodes[i].id().to_string(), target: path_nodes[i + 1].id().to_string(), label: rel.typ().to_string(), properties: extract_path_rel_props(rel) });
-                }
-            }
+        Ok(node)
+    }
+
+    fn edge(
+        &mut self,
+        id: i64,
+        source: String,
+        target: String,
+        label: &str,
+        properties: &BoltMap,
+    ) -> Result<GraphEdge, AppError> {
+        let edge = GraphEdge {
+            id: id.to_string(),
+            source,
+            target,
+            label: label.to_owned(),
+            properties: Value::Object(self.properties(properties)?),
+        };
+        if self.edge_ids.insert(edge.id.clone()) {
+            self.data.edges.push(edge.clone());
+        }
+        Ok(edge)
+    }
+
+    fn path(&mut self, path: &BoltPath) -> Result<Value, AppError> {
+        let invalid = || query_error("Neo4j 路径索引无效");
+        let nodes = path
+            .nodes()
+            .iter()
+            .map(|node| self.node(node))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rels = path.rels();
+        let indices = path.indices();
+        if !indices.len().is_multiple_of(2) {
+            return Err(invalid());
+        }
+        let mut current = nodes.first().ok_or_else(invalid)?;
+        let mut visits = vec![current];
+        let mut edges = Vec::new();
+        // Bolt 路径格式为去重的节点、关系及 (带符号的关系序号, 下一节点下标) 序列。
+        // 关系序号从 1 开始，负号表示逆着箭头遍历。下一节点可能曾经访问过。
+        for pair in indices.chunks_exact(2) {
+            let rel_index = pair[0]
+                .value
+                .unsigned_abs()
+                .checked_sub(1)
+                .ok_or_else(invalid)?;
+            let rel = rels.get(rel_index as usize).ok_or_else(invalid)?;
+            let next = nodes.get(pair[1].value as usize).ok_or_else(invalid)?;
+            let (source, target) = if pair[0].value > 0 {
+                (current, next)
+            } else {
+                (next, current)
+            };
+            edges.push(self.edge(
+                rel.id.value,
+                source.id.clone(),
+                target.id.clone(),
+                &rel.typ.value,
+                &rel.properties,
+            )?);
+            current = next;
+            visits.push(next);
+        }
+        Ok(json!({"nodes": visits, "edges": edges}))
+    }
+
+    fn properties(&mut self, map: &BoltMap) -> Result<Map<String, Value>, AppError> {
+        map.value
+            .iter()
+            .map(|(k, v)| Ok((k.value.clone(), self.value(v)?)))
+            .collect()
+    }
+
+    fn value(&mut self, value: &BoltType) -> Result<Value, AppError> {
+        Ok(match value {
+            BoltType::Null(_) => Value::Null,
+            BoltType::Boolean(b) => json!(b.value),
+            BoltType::Integer(i) => integer_value(i.value),
+            BoltType::Float(f) => json!(f.value),
+            BoltType::String(s) => Value::String(s.value.clone()),
+            BoltType::List(list) => Value::Array(
+                list.value
+                    .iter()
+                    .map(|v| self.value(v))
+                    .collect::<Result<_, _>>()?,
+            ),
+            BoltType::Map(map) => Value::Object(self.properties(map)?),
+            BoltType::Bytes(b) => json!(b.value.as_ref()),
+            BoltType::Node(node) => json!(self.node(node)?),
+            BoltType::Relation(rel) => json!(self.edge(
+                rel.id.value,
+                rel.start_node_id.value.to_string(),
+                rel.end_node_id.value.to_string(),
+                &rel.typ.value,
+                &rel.properties
+            )?),
+            BoltType::Path(path) => self.path(path)?,
+            other => Value::String(
+                String::deserialize(other.into_deserializer())
+                    .unwrap_or_else(|_| format!("{other:?}")),
+            ),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use neo4rs::{BoltList, BoltUnboundedRelation};
+
+    fn cyclic_path() -> BoltPath {
+        let nodes = [0, 1]
+            .into_iter()
+            .map(|id| {
+                BoltType::Node(BoltNode::new(
+                    id.into(),
+                    vec!["Person".into()].into(),
+                    BoltMap::default(),
+                ))
+            })
+            .collect::<Vec<_>>()
+            .into();
+        let rels = [0, 1]
+            .into_iter()
+            .map(|id| {
+                BoltType::UnboundedRelation(BoltUnboundedRelation::new(
+                    id.into(),
+                    "KNOWS".into(),
+                    BoltMap::default(),
+                ))
+            })
+            .collect::<Vec<_>>()
+            .into();
+        BoltPath {
+            nodes,
+            rels,
+            indices: vec![(-1).into(), 1.into(), 2.into(), 0.into()].into(),
         }
     }
-}
 
-fn extract_node(node: &neo4rs::Node) -> GraphNode {
-    let mut props = serde_json::Map::new();
-    for key in node.keys() {
-        if let Ok(bt) = node.get::<BoltType>(&key) { props.insert(key.to_string(), bolt_to_json(&bt)); }
+    #[test]
+    fn reverse_paths_revisits_and_parallel_edges() {
+        let mut result = QueryResult::default();
+        let path = result.path(&cyclic_path()).unwrap();
+        assert_eq!(result.data.nodes.len(), 2);
+        assert_eq!(result.data.edges.len(), 2);
+        assert!(result
+            .data
+            .edges
+            .iter()
+            .all(|e| e.source == "1" && e.target == "0"));
+        assert_eq!(path["nodes"][0], path["nodes"][2]);
+        assert_eq!(path["nodes"][1]["id"], "1");
     }
-    props.insert("_labels".to_string(), json!(node.labels().to_vec()));
-    GraphNode { id: node.id().to_string(), properties: Value::Object(props) }
-}
 
-fn extract_rel_props(rel: &neo4rs::Relation) -> Value {
-    let mut props = serde_json::Map::new();
-    for key in rel.keys() {
-        if let Ok(bt) = rel.get::<BoltType>(&key) { props.insert(key.to_string(), bolt_to_json(&bt)); }
-    }
-    Value::Object(props)
-}
-
-fn extract_path_rel_props(rel: &neo4rs::UnboundedRelation) -> Value {
-    let mut props = serde_json::Map::new();
-    for key in rel.keys() {
-        if let Ok(bt) = rel.get::<BoltType>(&key) { props.insert(key.to_string(), bolt_to_json(&bt)); }
-    }
-    Value::Object(props)
-}
-
-fn bolt_to_json(bt: &BoltType) -> Value {
-    match bt {
-        BoltType::Null(_) => Value::Null,
-        BoltType::Boolean(b) => json!(b.value),
-        BoltType::Integer(i) => json!(i.value),
-        BoltType::Float(f) => json!(f.value),
-        BoltType::String(s) => Value::String(s.value.clone()),
-        BoltType::List(l) => Value::Array(l.value.iter().map(bolt_to_json).collect()),
-        BoltType::Map(m) => {
-            let mut obj = serde_json::Map::new();
-            for (k, v) in &m.value { obj.insert(k.value.clone(), bolt_to_json(v)); }
-            Value::Object(obj)
+    #[test]
+    fn invalid_path_indices_return_an_error() {
+        let mut result = QueryResult::default();
+        let mut path = cyclic_path();
+        for indices in [vec![1], vec![0, 1], vec![3, 0], vec![1, -1]] {
+            path.indices =
+                BoltList::from(indices.into_iter().map(BoltType::from).collect::<Vec<_>>());
+            assert!(result.path(&path).is_err());
         }
-        BoltType::Bytes(b) => json!(b.value.iter().copied().collect::<Vec<u8>>()),
-        other => Value::String(format!("{:?}", other)),
+    }
+
+    #[test]
+    fn column_order_does_not_depend_on_map_order() {
+        let mut result = QueryResult::default();
+        for (names, values) in [(["数量", "n.code"], [1, 2]), (["n.code", "数量"], [3, 4])] {
+            let row = Row::new(
+                vec![names[0].into(), names[1].into()].into(),
+                vec![values[0].into(), values[1].into()].into(),
+            );
+            result.push_row(&row).unwrap();
+        }
+        assert_eq!(result.data.columns, ["n.code", "数量"]);
+        assert_eq!(
+            result.data.rows,
+            [vec![json!(2), json!(1)], vec![json!(3), json!(4)]]
+        );
+        assert!(result.data.nodes.is_empty());
+    }
+
+    #[test]
+    fn paths_nested_in_collections_keep_rows_and_deduplicate_the_graph() {
+        let mut result = QueryResult::default();
+        let row = Row::new(
+            vec!["items".into()].into(),
+            vec![BoltType::List(vec![BoltType::Path(cyclic_path())].into())].into(),
+        );
+        result.push_row(&row).unwrap();
+        result.push_row(&row).unwrap();
+        assert_eq!(result.data.nodes.len(), 2);
+        assert_eq!(result.data.edges.len(), 2);
+        assert_eq!(result.data.rows.len(), 2);
+        assert_eq!(result.data.rows[1][0][0]["edges"][0]["source"], "1");
     }
 }

@@ -1,116 +1,51 @@
 # 二、整体架构
 
-> **对应代码**：`src-tauri/src/lib.rs`、`src-tauri/src/database/mod.rs`、`src/App.tsx`
-> **维护提示**：新增 Tauri 命令或数据库引擎时同步更新架构图和本文档。
+> **对应代码** `src/utils/database.ts`、`src/hooks/`、`src-tauri/src/database/`、`web/`
+>
+> **维护提示** 更新连接策略、命令契约或状态切换时检查本页。
 
-## 1、分层架构总览
+## 1、共享前端与两条访问路径
 
-AtlasGraph 采用经典的 Tauri 分层架构，前端与后端通过 Tauri IPC 通信：
-
-```
-+----------------------------------------------------------+
-|                     前端 (React + TypeScript)              |
-|  +----------+  +-----------+  +----------+  +----------+ |
-|  | Connect  |  | Query     |  | Result   |  | Detail   | |
-|  | View     |  | Editor    |  | Panel    |  | Panel    | |
-|  +----------+  +-----------+  +----------+  +----------+ |
-|       |              |              |              |       |
-|  +----------------------------------------------------+  |
-|  |           Zustand Stores (dbStore / graphStore /    |  |
-|  |                      uiStore)                       |  |
-|  +----------------------------------------------------+  |
-|       |                                                   |
-|  +----------------------------------------------------+  |
-|  |        useDatabaseActions (Hook: invoke 封装)       |  |
-|  +----------------------------------------------------+  |
-+-------|---------------------------------------------------+
-        |  Tauri IPC (invoke / listen)
-+-------|---------------------------------------------------+
-|       v          后端 (Rust + Tauri v2)                    |
-|  +----------------------------------------------------+  |
-|  |           lib.rs (Tauri Command 注册)                |  |
-|  |  connect_db / execute_cypher / disconnect_db / ...  |  |
-|  +----------------------------------------------------+  |
-|       |                                                   |
-|  +----------------------------------------------------+  |
-|  |        database/mod.rs (Facade 门面)                 |  |
-|  |  connect() / execute() / disconnect() / ...         |  |
-|  +----------------------------------------------------+  |
-|       |              |              |                      |
-|  +----------+  +----------+  +----------+                |
-|  | neo4j.rs |  | lbug.rs  |  | kuzu.rs  |                |
-|  | (neo4rs) |  | (lbug)   |  | (kuzu)   |                |
-|  +----------+  +----------+  +----------+                |
-|       |              |              |                      |
-|       v              v              v                      |
-|   Neo4j Server   Ladybug DB     Kuzu DB                   |
-|   (远程 Bolt)    (本地文件)     (本地文件)                  |
-+----------------------------------------------------------+
+```text
+React + Zustand + Cytoscape.js
+          |
+ useDatabaseActions / useCanvasActions
+          |
+ src/utils/database.ts
+          |
+          +-- Tauri IPC --> src-tauri/src/lib.rs --> database/mod.rs
+          |                                         |-- Neo4j (Bolt)
+          |                                         +-- Ladybug or Kuzu (local)
+          |
+          +-- HTTP /api/* --> web/server.mjs --> web/database.mjs
+                                                    +-- Neo4j (Bolt)
 ```
 
-## 2、数据流
+`command()` 使用 `isTauri()` 判断运行环境。桌面端通过 `invoke` 调用 Rust 命令。普通浏览器访问同源 HTTP 接口，正式部署时 Node.js 同时提供 `dist/` 静态资源和 `/api/`。数据库凭据无需编入前端构建。
 
-### （1）查询执行流程
+## 2、连接和查询
 
-```
-用户输入 Cypher → QueryEditor → handleExecute (Hook)
-    → invoke("execute_cypher") → lib.rs → database::execute()
-    → 匹配 db_type → neo4j/lbug/kuzu::execute()
-    → 返回 GraphData { nodes, edges }
-    → graphStore.setGraphData() → GraphCanvas 重新渲染
-```
+1. 桌面端先调用 `show_window`、`get_supported_dbs`，只显示编译时启用的引擎。Web 端先读取 `GET /api/config`。只读模式自动连接，登录模式等待用户提交 Neo4j 账号。
+2. `handleConnect()` 调用 `connect_db`。桌面 Neo4j 连接成功后尝试列出可见的业务库。Web 端使用管理员设定的业务库。新建嵌入式库会提示先建表。
+3. 已有数据库建立连接后，前端加载 Schema 统计和关系样本。若没有关系，则尝试加载节点。用户主动查询由 `handleExecute()` 处理。
+4. `queryDatabase()` 收到查询行 `columns/rows` 和图元素 `nodes/edges`。`mergeGraph()` 按 ID 去重，必要时补上 `Unknown` 端点。纯标量结果可直接在 Table 中查看。
+5. 切换引擎、成功切换业务库或断开时重置画布、详情和统计。过期的查询和 Schema 响应不会覆盖新工作区。
 
-### （2）连接建立流程
+## 3、编辑与显示
 
-```
-用户填写参数 → ConnectView → handleConnect (Hook)
-    → invoke("connect_db") → lib.rs → database::connect()
-    → 匹配 db_type → neo4j/lbug/kuzu::connect()
-    → 写入 AppState 连接池 → 返回 ConnectResponse
-    → 更新 engineStates → 自动 fetchSchema + 执行初始查询
-```
+用户在画布添加节点或关系后，`tempData` 暂存待填写的实体。`useCanvasActions` 负责构建查询并提交，成功返回后把真实实体合入 `graphData`。属性修改以数据库返回值为准。隐藏、清空画布和更换布局只影响本地视图。
 
-### （3）图谱编辑流程
+执行新的查询会替换当前结果。搜索和邻居展开会合并图数据，不同查询的列可能不一致，合并后的 Table 因此按当前节点与关系展示。
 
-```
-用户点击画布创建临时节点 → tempData 增加 isTemp 实体
-    → DetailPanel 展示编辑表单 → 用户填写 Label + 属性
-    → handleSaveTempEntity → invoke("execute_cypher") 执行 CREATE
-    → 从 tempData 移除 → 合并到 graphData → 画布更新
-```
+## 4、运行边界
 
-## 3、关键设计模式
+| 运行位置 | 连接与权限 |
+|----------|------------|
+| Rust 桌面端 | 每个已编译引擎有独立的连接槽。Neo4j 会话保存驱动与目标库，嵌入式引擎在 `spawn_blocking` 工作线程打开库并执行同步查询。 |
+| Web 只读模式 | 服务器复用账号连接池，数据库查询来自服务端固定模板。外部值只作为参数传递。所有能访问此服务的人均可查看模板返回的属性。 |
+| Web 登录模式 | HTTP 数据请求使用当前访客的 Basic 凭据。驱动与会话只用于这次请求，最终由 Neo4j 决定权限。非本机访问须部署 HTTPS。 |
 
-### （1）Facade / Strategy 模式
-
-`database/mod.rs` 作为门面层，根据 `db_type` 参数将请求分派到对应的引擎驱动模块。每个驱动模块实现相同的接口（`connect`、`execute`、`get_schema_stats`、`disconnect`），通过 `#[cfg(feature = "...")]` 条件编译实现策略切换。
-
-### （2）乐观 UI 更新
-
-前端在执行写操作（创建/编辑/删除）后，先乐观更新本地 `graphStore`，再异步发送 Cypher 到后端。若后端返回错误，通过 `graphStore.setError()` 展示错误信息。
-
-### （3）图数据合并与去重
-
-`mergeGraphData` 函数负责将新查询结果合并到已有图数据中。使用 `Map` 按 ID 去重节点和边，并自动补全关系端点缺失的节点（标记为 `Unknown` Label）。
-
-### （4）多引擎 ID 处理
-
-不同引擎的节点/关系 ID 格式不同：
-- **Neo4j**：`elementId` 字符串（如 `"4:abc123:0"`）
-- **Ladybug / Kuzu**：`table_id:offset` 格式（如 `"0:42"`）
-
-前端通过 `lbugOffset()` 工具函数提取 offset 部分，用于构建正确的 Cypher WHERE 条件。
-
-## 4、线程模型
-
-| 层 | 线程 | 说明 |
-|----|------|------|
-| 前端渲染 | 主线程 | React 渲染 + 用户交互 |
-| Tauri IPC | 异步 | `async fn` 命令在 Tokio 运行时执行 |
-| AppState 连接池 | Tokio | `Arc<Mutex<Option<...>>>` 保护的连接实例 |
-| NVL 布局 | Web Worker | `@neo4j-nvl/layout-workers` 在独立线程计算布局 |
-
-> **注意**：`neo4rs::Graph` 和 `lbug::Database` / `kuzu::Database` 的 `Mutex` 锁在 `.await` 点持有，因此同一时刻只有一个查询能执行。这是有意为之的简单模型，避免连接池复杂性。
+详细接口和数据类型见[后端总览](../04-modules/02-backend/01-overview.md)与[数据库门面](../04-modules/02-backend/02-database-facade.md)。
 
 ---
 - 上一篇：[01-introduction.md](./01-introduction.md)

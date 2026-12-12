@@ -9,27 +9,13 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
 
-  // NVL layout-workers uses SharedWorker with new URL(..., import.meta.url).
-  // Vite's dep optimizer breaks these URLs, so exclude the package.
-  // Its CJS dependencies must be explicitly included so Vite converts them to ESM.
-  optimizeDeps: {
-    exclude: ["@neo4j-nvl/layout-workers"],
-    include: [
-      "cytoscape",
-      "cytoscape-cose-bilkent",
-      "cose-base",
-      "graphlib",
-      "@neo4j-bloom/dagre",
-      "bin-pack",
-    ],
-  },
-
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
+    proxy: { "/api": "http://127.0.0.1:8080" },
     port: 1420,
     strictPort: true,
     host: host || false,
@@ -46,12 +32,12 @@ export default defineConfig(async () => ({
     },
   },
   build: {
-    chunkSizeWarningLimit: 4000,
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks: {
           vendor: ["react", "react-dom", "lucide-react"],
-          neo4j: ["cytoscape", "cytoscape-cose-bilkent", "@neo4j-nvl/react", "@neo4j-nvl/interaction-handlers"]
+          graph: ["cytoscape"]
         }
       }
     }

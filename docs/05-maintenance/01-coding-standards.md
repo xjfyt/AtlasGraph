@@ -7,7 +7,7 @@
 
 ### （1）TypeScript
 
-- 启用 `strict` 模式，包括 `noUnusedLocals`、`noUnusedParameters`、`noFallthroughCasesInSwitch`
+- 启用 `strict` 模式，以及 `noUnusedLocals`、`noUnusedParameters`、`noFallthroughCasesInSwitch`
 - 使用 `interface` 定义对象类型，`type` 定义联合类型或工具类型
 - 组件 Props 使用 `interface` 并导出（便于复用）
 
@@ -27,10 +27,10 @@ type DetailPanelProps = {
 
 ### （2）React 组件
 
-- 函数组件 + 箭头函数导出
+- 使用函数组件，按现有模块风格导出
 - 使用 `useCallback` 包裹传递给子组件的回调（避免不必要的重渲染）
 - 使用 `useMemo` 包裹计算密集的派生数据
-- 使用 `useRef` 保持回调引用最新（如 NVL 回调模式）
+- 使用 `useRef` 保持回调引用最新（如 Cytoscape.js 的点击事件）
 
 ```typescript
 export default function MyComponent({ data }: MyComponentProps) {
@@ -86,14 +86,21 @@ pub enum AppError {
 ### （4）并发
 
 - `AppState` 中的连接实例使用 `Arc<Mutex<Option<T>>>` 保护
-- 锁在 `.await` 点持有，同一引擎同一时刻只能执行一个操作
-- 避免死锁：不在持锁状态下调用外部服务
+- Neo4j 会话的业务库名与连接池一起加锁，切库时先验证再变更
+- 嵌入式引擎的阻塞操作放入 `spawn_blocking`，避免异步线程被 C++ 调用长时间占用
+
+### （5）Web 接口
+
+- 新增只读查询时，在 `web/database.mjs` 的 `queryPlan` 中定义完整模板。用户输入通过查询参数传递，不能直接拼接到语句中。
+- 浏览器只能访问管理员配置的 Neo4j。登录请求使用独立会话，不保存访客密码、不写入日志。
+- 图数据与表格数据分开处理。增加新类型时同时检查 `nodes/edges` 与 `columns/rows` 两种输出。
+- 调整服务模式、模板或结果限制时，补齐 `web/test/` 的成功和失败用例。图形交互改动还要检查只读与登录两种界面。
 
 ## 3、提交规范
 
 ### （1）Commit Message 格式
 
-```
+```text
 type(scope): 描述
 ```
 
@@ -109,9 +116,9 @@ type(scope): 描述
 
 ### （2）示例
 
-```
+```text
 feat(neo4j): 支持多数据库切换
-fix(lbug): 修复只读模式下 CHECKPOINT 失败
+fix(lbug): 只读模式拒绝不存在的路径
 docs: 新增数据库引擎对比文档
 refactor(frontend): 提取 useDatabaseActions Hook
 ```
@@ -125,7 +132,7 @@ refactor(frontend): 提取 useDatabaseActions Hook
 | 组件 | PascalCase | `GraphCanvas`、`DetailPanel` |
 | Hook | camelCase（use 前缀） | `useDatabaseActions` |
 | Store | camelCase（use 前缀） | `useDBStore`、`useGraphStore` |
-| 工具函数 | camelCase | `lbugOffset`、`friendlyDbError` |
+| 工具函数 | camelCase | `matchId`、`friendlyDbError` |
 | 类型/接口 | PascalCase | `DetailInfo`、`HistoryItem` |
 | CSS 类名 | kebab-case | `form-section`、`context-menu-item` |
 

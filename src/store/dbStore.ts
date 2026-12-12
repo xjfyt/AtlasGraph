@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 
 export interface DatabaseItem {
@@ -28,7 +29,16 @@ const createEngineState = (engine: string): EngineConnectionState => ({
   selectedDb: engine === "neo4j" ? "neo4j" : "default",
 });
 
+export interface SchemaStats {
+  labels: {name:string;count:number}[];
+  rel_types: {name:string;count:number}[];
+  total_nodes: number;
+  total_edges: number;
+  truncated?: boolean;
+}
+
 interface DBStore {
+  mode: 'desktop' | 'loading' | 'login' | 'viewer';
   supportedDbs: string[];
   dbType: string;
   uri: string;
@@ -37,7 +47,7 @@ interface DBStore {
   lbugPath: string;
   kuzuPath: string;
   engineStates: Record<string, EngineConnectionState>;
-  schemaStats: any;
+  schemaStats: SchemaStats | null;
   schemaLabels: string[];
   schemaRelTypes: string[];
   
@@ -49,18 +59,19 @@ interface DBStore {
   setLbugPath: (path: string) => void;
   setKuzuPath: (path: string) => void;
   updateEngineState: (engine: string, patch: Partial<EngineConnectionState>) => void;
-  setSchemaStats: (stats: any) => void;
+  setSchemaStats: (stats: SchemaStats) => void;
   setSchemaLabels: (labels: string[]) => void;
   setSchemaRelTypes: (types: string[]) => void;
   resetSchema: () => void;
 }
 
 export const useDBStore = create<DBStore>((set) => ({
-  supportedDbs: ["lbug", "neo4j"],
-  dbType: "lbug",
-  uri: "neo4j://localhost:7687",
+  mode: isTauri() ? "desktop" : "loading",
+  supportedDbs: [],
+  dbType: "neo4j",
+  uri: "bolt://localhost:7687",
   user: "neo4j",
-  password: "mimouse313",
+  password: "",
   lbugPath: "./data/db/graph.lbug",
   kuzuPath: "./data/db/graph.kuzu",
   engineStates: {

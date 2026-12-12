@@ -5,10 +5,10 @@ use thiserror::Error;
 pub enum AppError {
     #[error("数据库连接错误: {0}")]
     ConnectionError(String),
-    
+
     #[error("查询执行失败: {0}")]
     QueryError(String),
-    
+
     #[error("系统错误: {0}")]
     SystemError(String),
 

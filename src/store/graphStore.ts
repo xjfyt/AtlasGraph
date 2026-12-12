@@ -1,18 +1,28 @@
 import { create } from 'zustand';
-import { HistoryItem } from '../types';
+import { isTauri } from '@tauri-apps/api/core';
+import type { HistoryItem } from '../types';
+
+export interface GraphData {
+  nodes: any[];
+  edges: any[];
+  columns?: string[];
+  rows?: unknown[][];
+  truncated?: boolean;
+}
 
 interface GraphStore {
   query: string;
-  graphData: { nodes: any[]; edges: any[] };
+  graphData: GraphData;
   tempData: { nodes: any[]; edges: any[] };
   loading: boolean;
   error: string;
+  stale: boolean;
   execTime: number | null;
   drawingEdgeSource: string | null;
   history: HistoryItem[];
 
   setQuery: (q: string) => void;
-  setGraphData: (data: { nodes: any[]; edges: any[] }) => void;
+  setGraphData: (data: GraphData) => void;
   setTempData: (data: { nodes: any[]; edges: any[] }) => void;
   setLoading: (l: boolean) => void;
   setError: (e: string) => void;
@@ -28,12 +38,16 @@ export const useGraphStore = create<GraphStore>((set) => ({
   tempData: { nodes: [], edges: [] },
   loading: false,
   error: "",
+  stale: false,
   execTime: null,
   drawingEdgeSource: null,
   history: (() => {
+    // Shared Web clients keep history in memory only.
+    if (!isTauri()) return [];
     try {
       const saved = localStorage.getItem("cypher-history");
-      return saved ? JSON.parse(saved) : [];
+      const entries = saved ? JSON.parse(saved) : [];
+      return Array.isArray(entries) ? entries.filter(entry => typeof entry?.query === "string").slice(0, 50) : [];
     } catch { return []; }
   })(),
 
@@ -45,13 +59,14 @@ export const useGraphStore = create<GraphStore>((set) => ({
   setExecTime: (t) => set({ execTime: t }),
   setDrawingEdgeSource: (s) => set({ drawingEdgeSource: s }),
   addHistory: (q, nodeCount, edgeCount) => set((state) => {
+    if (/\b(password|passwd|secret|token|api[_-]?key)\b/i.test(q)) return state;
     const filtered = state.history.filter(h => h.query !== q);
     const newHistory = [{ query: q, timestamp: Date.now(), nodeCount, edgeCount }, ...filtered].slice(0, 50);
-    try { localStorage.setItem("cypher-history", JSON.stringify(newHistory)); } catch { /* ignore */ }
+    try { if (isTauri()) localStorage.setItem("cypher-history", JSON.stringify(newHistory)); } catch { /* ignore */ }
     return { history: newHistory };
   }),
   clearHistory: () => {
-    try { localStorage.removeItem("cypher-history"); } catch { /* ignore */ }
+    try { if (isTauri()) localStorage.removeItem("cypher-history"); } catch { /* ignore */ }
     set({ history: [] });
   }
 }));

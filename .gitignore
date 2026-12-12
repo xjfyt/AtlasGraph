@@ -26,3 +26,9 @@ dist-ssr
 # db
 *.lbug
 *.wal
+# Local runtime configuration and databases
+.env
+.env.*
+!.env.example
+*.kuzu
+/data/

@@ -32,7 +32,7 @@ AtlasGraph 使用 CSS 变量驱动的主题系统，支持三种模式：
     --text-primary: #334155;
     --text-heading: #0f172a;
     --text-muted: #64748b;
-    --text-faint: #94a3b8;
+    --text-faint: #687990;
     --text-code: #334155;
 
     --border: #e2e8f0;
@@ -72,7 +72,7 @@ AtlasGraph 使用 CSS 变量驱动的主题系统，支持三种模式：
     --text-primary: #e2e8f0;
     --text-heading: #f1f5f9;
     --text-muted: #94a3b8;
-    --text-faint: #64748b;
+    --text-faint: #94a3b8;
     --text-code: #e2e8f0;
 
     --border: #334155;
@@ -157,7 +157,7 @@ useEffect(() => {
 | 选项 | 图标 | 说明 |
 |------|------|------|
 | 浅色 | `IconSun` | 默认浅色主题 |
-| 深色 | `IconMoon` | 深色主题，降低屏幕亮度 |
+| 深色 | `IconMoon` | 使用深色背景和浅色文字 |
 | 跟随系统 | `IconMonitor` | 自动跟随操作系统设置 |
 
 选中的选项高亮显示（蓝色边框 + 蓝色背景）。
@@ -177,6 +177,8 @@ useEffect(() => {
 | 滚动条 | `--scrollbar-thumb` | 1 | 滚动条滑块颜色 |
 
 ## 7、扩展主题
+
+画布由 Cytoscape.js 渲染。`GraphCanvas.tsx` 中的 `graphStyle()` 读取当前主题的强调色、关系文字和背景，`MutationObserver` 在主题变更后重新应用样式。导出 PNG 时也会读取当前 `--bg-graph`。
 
 如需新增 CSS 变量，在 `:root` 和 `[data-theme="dark"]` 中同时定义，并在 `@theme` 中映射为 Tailwind 颜色。确保两个主题中都有对应变量，避免切换时出现未定义值。
 

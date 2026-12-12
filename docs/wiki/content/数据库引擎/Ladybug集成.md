@@ -1,10 +1,13 @@
 # Ladybug 集成
 
-<cite>
-**本文档引用的文件**
-- [lbug.rs](file://src-tauri/src/database/lbug.rs)
-- [mod.rs](file://src-tauri/src/database/mod.rs)
-</cite>
+> **旧版归档**　本文记录早期桌面版的实现。请查阅现行文档[Ladybug 嵌入式驱动](../../../03-database-engines/03-ladybug.md)。
+>
+> [归档目录](../../README.md) · [现行文档索引](../../../README.md)
+
+**相关源码（现行版本）**
+
+- [lbug.rs](../../../../src-tauri/src/database/lbug.rs)
+- [mod.rs](../../../../src-tauri/src/database/mod.rs)
 
 ## 目录
 
@@ -45,7 +48,7 @@ flowchart TD
 ```
 
 **图表来源**
-- [lbug.rs:6-53](file://src-tauri/src/database/lbug.rs#L6-L53)
+- [lbug.rs](../../../../src-tauri/src/database/lbug.rs)
 
 ## 自动创建机制
 

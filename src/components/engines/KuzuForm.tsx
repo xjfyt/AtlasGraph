@@ -19,13 +19,13 @@ export default function KuzuForm({ kuzuPath, setKuzuPath, openReadOnly, setOpenR
             }}
             placeholder="./data/db/graph.kuzu"
           />
-          <button
+          <button type="button"
             className="icon-btn"
-            title="选择本地 Kuzu 数据库目录或文件"
+            title="选择本地 Kuzu 数据库文件"
             onClick={async () => {
               try {
                 const selected = await open({
-                  directory: true,
+                  directory: false,
                   multiple: false,
                 });
                 if (selected && !Array.isArray(selected)) {
@@ -39,7 +39,7 @@ export default function KuzuForm({ kuzuPath, setKuzuPath, openReadOnly, setOpenR
             <IconFolderOpen />
           </button>
         </div>
-        <div className="form-hint">指定本地 Kuzu 数据库路径；若路径不存在，应用会自动创建数据库。</div>
+        <div className="form-hint">指定本地 Kuzu 数据库路径。读写模式可新建库，只读模式须选择已有库。</div>
       </div>
       <label className="readonly-option">
         <input

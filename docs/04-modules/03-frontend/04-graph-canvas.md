@@ -1,166 +1,48 @@
 # 四、图谱画布
 
-> **对应代码**：`src/components/GraphCanvas.tsx`
-> **维护提示**：修改图谱渲染或交互逻辑时同步更新本文档。
+> **对应代码** `src/components/GraphCanvas.tsx`、`src/components/graphElements.ts`、`src/hooks/useCanvasActions.ts`、`src/utils/colors.ts`
+>
+> **维护提示** 布局、标题、搜索范围或保存策略变化时同步更新本页。
 
-## 1、概述
+## 1、从数据库对象到画布元素
 
-`GraphCanvas` 是 AtlasGraph 的核心可视化组件，封装了 `@neo4j-nvl/react` 的 `InteractiveNvlWrapper`，提供力导向图谱渲染、节点/关系交互、全局搜索和 PNG 导出功能。
+`graphElements()` 把 `GraphData` 转成 Cytoscape.js 的节点和边集合。节点与关系的数字 ID 可能相同，因此画布分别使用 `node:` 与 `edge:` 前缀，并在 `data.dbId` 中保存数据库 ID。回调读取 `dbId`，不将画布内部前缀提交给数据库。
 
-## 2、数据转换
+| 字段 | 转换规则 |
+|------|----------|
+| 节点标题 | 依次取 `name`、`title`、`filename`、`value`、`code`、`id`，再尝试第一个标签或内部 ID |
+| 节点颜色 | `getLabelColor()` 对第一个标签做哈希，与图谱概览共用颜色映射。缺少标签或为 `Unknown` 时显示灰色 |
+| 关系 | 标签显示关系类型，箭头从 `source` 指向 `target`。只绘制两个端点都在节点集合中的边 |
+| 状态 | `draft` 标记草稿，`active` 高亮选中元素或连线起点，`match` 标明搜索命中 |
 
-### （1）节点转换
+## 2、布局与视口
 
-```typescript
-const nvlNodes: Node[] = data.nodes.map((n) => {
-    const labels = n.properties?._labels || [];
-    const colorIdx = getLabelColorIndex(labels);  // 基于 Label 哈希的颜色索引
-    const color = COLORS[colorIdx % COLORS.length];
-    const name = props.name || props.title || props.filename || props.value || props.id || props.code || `#${n.id}`;
-    return { id: String(n.id), color, size: 30, caption: String(name) };
-});
-```
+| 选项 | Cytoscape.js 名称 | 适合的数据 |
+|------|-------------------|------------|
+| 力导向 | `cose` | 有关系的小型子图，先按环形放置再计算布局 |
+| 层次 | `breadthfirst` | 需要分层查看的关联图 |
+| 环形 | `circle` | 观察相邻和跨圈连线 |
+| 网格 | `grid` | 大量实体或没有关系的独立节点 |
 
-- 颜色基于 Label 名称的哈希值确定，相同 Label 的节点颜色一致
-- 节点标题智能识别：按优先级尝试 `name` → `title` → `filename` → `value` → `id` → `code` → `#id`
+力导向计算量随节点数量增长。超过 200 个节点时，组件禁用力导向，已选力导向会自动使用网格。没有关系时也用网格排列独立节点。改变布局会重新排列，点击“适应屏幕”只调整视口。
 
-### （2）关系转换
+`cy.json({ elements })` 更新元素。节点或关系集合发生变化时重新布局，只改属性时尽量保留手工拖动的位置。`ResizeObserver` 监听容器大小，`MutationObserver` 监听页面主题，卸载时两者都会断开并销毁 Cytoscape 实例。
 
-```typescript
-const nvlRels: Relationship[] = data.edges
-    .map((e) => ({
-        id: String(e.id || `${e.source}-${e.target}`),
-        from: String(e.source),
-        to: String(e.target),
-        caption: e.label || "",
-        captionSize: 1.8,
-    }))
-    .filter((r) => r.from && r.to && nodeIdSet.has(r.from) && nodeIdSet.has(r.to));
-```
+## 3、点击、右键与编辑
 
-- 过滤掉端点不在节点集合中的关系（防御 NVL 渲染错误导致白屏）
+`tap` 根据目标分派为节点、关系或空白区域点击。`cxttap` 将画布内位置换算为窗口坐标，再打开右键菜单。事件通过 `useRef` 读取当前回调，避免切换工具后仍引用旧状态。
 
-## 3、颜色系统
+在“添加连线”模式依次选择两个已保存的不同节点，第一次点击选择起点，再次点击同一节点可取消选择。关系尚未提交时以草稿样式显示。保存、取消以及真实数据库操作由 `useCanvasActions` 处理。
 
-```typescript
-const COLORS = ["#F4B5BD", "#A5E1D3", "#FCE49E", "#CDB4DB", "#B9E1F9", "#FFDAC1", "#C1E1C1", "#FFC0CB"];
-```
+## 4、两层搜索
 
-8 种柔和的粉彩色调，通过 Label 名称哈希映射：
+画布对已加载节点的属性做不区分大小写的子串匹配，同时请求数据库。Neo4j 检索 `name`、`title`、`filename`、`value`、`code`。嵌入式查询使用 `name`，如果表结构缺少该列，可改用自定义 Cypher 查询实际字段。Web 通过 `search` 模板检索。
 
-```typescript
-function getLabelColorIndex(labels: string[]): number {
-    const label = labels[0];
-    let hash = 0;
-    for (let i = 0; i < label.length; i++) {
-        hash = ((hash << 5) - hash + label.charCodeAt(i)) | 0;
-    }
-    return Math.abs(hash) % COLORS.length;
-}
-```
+匹配 ID 去重后用于节点高亮和视口聚焦。清除搜索会移除匹配标记，已加载的节点仍保留在画布。要恢复原始子图，请重新执行最初的查询。
 
-## 4、交互回调
+## 5、PNG 与数据导出
 
-### （1）鼠标事件
-
-| 事件 | 回调 | 说明 |
-|------|------|------|
-| 节点点击 | `onNodeClick` | 选中节点，打开详情面板 |
-| 关系点击 | `onEdgeClick` | 选中关系，打开详情面板 |
-| 画布点击 | `onCanvasClick` | 取消选中，关闭详情面板 |
-| 节点右键 | `onNodeRightClick` | 打开节点上下文菜单 |
-| 关系右键 | `onEdgeRightClick` | 打开关系上下文菜单 |
-| 画布右键 | `onCanvasRightClick` | 打开画布上下文菜单 |
-
-### （2）回调引用模式
-
-使用 `useRef` 保持回调引用最新，避免 NVL 组件因回调变化重新挂载：
-
-```typescript
-const callbacksRef = useRef({ onNodeClick, onEdgeClick, ... });
-callbacksRef.current = { onNodeClick, onEdgeClick, ... };
-```
-
-## 5、视口控制
-
-### （1）缩放
-
-```typescript
-const handleZoomIn = () => nvlRef.current.setZoom(nvlRef.current.getScale() * 1.3);
-const handleZoomOut = () => nvlRef.current.setZoom(nvlRef.current.getScale() / 1.3);
-```
-
-### （2）自适应
-
-```typescript
-const handleFit = () => {
-    const nodeIds = data.nodes.map(n => String(n.id));
-    nvlRef.current.fit(nodeIds.length > 0 ? nodeIds : undefined);
-};
-```
-
-数据更新后自动延迟 150ms 执行 `fit()`，等待 D3 力导向布局定位完成。
-
-### （3）全屏
-
-通过 `requestFullscreen()` / `exitFullscreen()` API 切换全屏模式。
-
-## 6、全局搜索
-
-搜索框位于画布右上角，支持两层搜索：
-
-1. **本地匹配**：在已加载节点的 caption 中做不区分大小写的包含匹配
-2. **数据库搜索**：调用 `onGlobalSearch` 回调，在数据库中执行 `CONTAINS` 查询
-
-```typescript
-// 本地匹配
-const localMatches = nvlNodes.filter(n =>
-    (n.caption || "").toLowerCase().includes(searchText.toLowerCase())
-).map(n => String(n.id));
-
-// 数据库搜索
-const globalMatches = onGlobalSearch ? await onGlobalSearch(searchText) : [];
-```
-
-搜索结果通过 `nvlRef.current.fit(allMatches)` 自动聚焦到匹配节点。
-
-## 7、PNG 导出
-
-```typescript
-const handleDownload = async () => {
-    const dataUrl = nvlRef.current.getImageDataUrl({ backgroundColor: "#ffffff" });
-    const base64Data = dataUrl.split(",")[1];
-    const filePath = await save({ filters: [{ name: 'Image', extensions: ['png'] }] });
-    if (filePath) {
-        const bytes = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
-        await writeFile(filePath, bytes);
-    }
-};
-```
-
-通过 Tauri 的 `@tauri-apps/plugin-dialog` 唤起原生另存为对话框，`@tauri-apps/plugin-fs` 写入文件。
-
-## 8、NVL 配置
-
-```typescript
-<InteractiveNvlWrapper
-    layout="d3Force"                    // D3 力导向布局
-    interactionOptions={{ selectOnClick: true }}
-    nvlOptions={{
-        allowDynamicMinZoom: true,      // 允许动态最小缩放
-        disableTelemetry: true,         // 禁用遥测
-    }}
-    mouseEventCallbacks={{
-        onNodeClick, onRelationshipClick, onCanvasClick,
-        onNodeRightClick, onRelationshipRightClick, onCanvasRightClick,
-        onPan: true, onZoom: true, onDrag: true,
-    }}
-/>
-```
-
-## 9、空状态处理
-
-当没有节点数据时，`GraphCanvas` 仍然渲染空画布（不返回 null），确保 NVL 组件始终挂载，避免频繁挂载/卸载导致的性能问题。
+`cy.png()` 使用当前主题背景导出完整图谱，限制最大宽度 3200、最大高度 2400。图片只包含画布元素，不包含侧栏、属性面板和菜单。CSV 与 JSON 由 `ResultPanel` 从当前数据生成。`saveResult()` 在桌面端调用 Tauri 另存为和文件写入接口，在浏览器创建 Blob 下载链接并在使用后释放。
 
 ---
 - 上一篇：[03-state-management.md](./03-state-management.md)

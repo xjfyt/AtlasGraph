@@ -1,10 +1,13 @@
 # Neo4j 集成
 
-<cite>
-**本文档引用的文件**
-- [neo4j.rs](file://src-tauri/src/database/neo4j.rs)
-- [mod.rs](file://src-tauri/src/database/mod.rs)
-</cite>
+> **旧版归档**　本文记录旧版桌面端的 Neo4j 驱动，现行依赖和返回格式已有变化。请查阅现行文档[Neo4j 远程驱动](../../../03-database-engines/02-neo4j.md)、[Web 部署](../../../07-user-guide/02-web.md)。
+>
+> [归档目录](../../README.md) · [现行文档索引](../../../README.md)
+
+**相关源码（现行版本）**
+
+- [neo4j.rs](../../../../src-tauri/src/database/neo4j.rs)
+- [mod.rs](../../../../src-tauri/src/database/mod.rs)
 
 ## 目录
 
@@ -40,7 +43,7 @@ sequenceDiagram
 ```
 
 **图表来源**
-- [neo4j.rs:6-36](file://src-tauri/src/database/neo4j.rs#L6-L36)
+- [neo4j.rs](../../../../src-tauri/src/database/neo4j.rs)
 
 连接参数：
 
@@ -48,7 +51,7 @@ sequenceDiagram
 |------|--------|------|
 | uri | - | Bolt 地址，如 `neo4j://localhost:7687` |
 | user | `neo4j` | 用户名 |
-| password | - | 密码（必填） |
+| password | 无默认值 | 使用自己的密码，在连接表单中输入 |
 | database | `neo4j` | 数据库名 |
 
 连接验证通过执行 `RETURN 1 AS ping` 实现。

@@ -160,5 +160,5 @@ pub async fn connect(state: &AppState, req: &ConnectRequest) -> Result<ConnectRe
 
 ---
 - 上一篇：[03-roadmap.md](../05-maintenance/03-roadmap.md)
-- 下一篇：无（最后一篇）
+- 下一篇：[操作手册](../07-user-guide/01-manual.md)
 - 返回索引：[docs/README.md](../README.md)

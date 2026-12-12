@@ -8,9 +8,9 @@
 `database/mod.rs` 是整个数据库子系统的门面（Facade），承担以下职责：
 
 1. **共享类型定义**：请求/响应结构体、图数据结构、Schema 统计结构
-2. **AppState 管理**：各引擎的连接实例和连接信息
+2. **AppState 管理**：按引擎独立保存连接，管理 Neo4j 当前业务库
 3. **Facade 分派**：根据 `db_type` 将请求路由到对应引擎驱动
-4. **通用工具函数**：写查询判断、RETURN 别名提取、关键字位置查找
+4. **通用工具函数**：将超过 JavaScript 安全整数范围的值转换成十进制字符串
 
 ## 2、共享类型
 
@@ -45,6 +45,8 @@ pub struct ConnectResponse {
 }
 
 pub struct GraphData {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Value>>,
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
 }
@@ -81,110 +83,60 @@ pub struct ItemCount {
 }
 ```
 
-### （3）连接信息
+### （3）读取查询结果
 
-```rust
-pub struct ConnectionInfo {
-    pub is_neo4j: bool,
-    pub connected: bool,
-    pub read_only: bool,
-    pub db_type: String,
-    pub uri: String,
-    pub user: String,
-    pub database: String,
-    pub path: String,          // Ladybug/Kuzu 本地路径
+`columns[i]` 对应每一行的 `rows[j][i]`。例如 `MATCH (n) RETURN count(n) AS total` 在空库中返回一行计数，图数据为空。以下是该响应的示意。
+
+```json
+{
+  "columns": ["total"],
+  "rows": [[0]],
+  "nodes": [],
+  "edges": []
 }
 ```
+
+在桌面 Neo4j 驱动中，结果由返回行构建，列按列名排序，零行结果可能没有列名。嵌入式查询从驱动读取列名。手工合并多个查询后的前端视图可能只剩 `nodes` 和 `edges`，此时表格从图对象生成。
 
 ## 3、AppState
 
 ```rust
 pub struct AppState {
     #[cfg(feature = "neo4j")]
-    pub neo4j_graph: Arc<Mutex<Option<neo4rs::Graph>>>,
+    neo4j_graph: Arc<Mutex<Option<neo4j::Session>>>,
     #[cfg(feature = "lbug")]
     pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
     #[cfg(feature = "kuzu")]
     pub kuzu_db: Arc<Mutex<Option<::kuzu::Database>>>,
-    pub connection_info: Arc<Mutex<ConnectionInfo>>,
 }
 ```
 
-各引擎连接实例通过 `#[cfg(feature = "...")]` 条件编译，未启用的引擎不会占用内存。
+`Session` 保存 `graph` 和 `database`。嵌入式数据库使用独立的槽，打开本地文件不会改写 Neo4j 的目标库。各引擎连接实例通过 `#[cfg(feature = "...")]` 条件编译，未启用的引擎不会占用内存。
 
 ## 4、Facade 分派
 
 ### （1）connect
 
-```rust
-pub async fn connect(state: &AppState, req: &ConnectRequest) -> Result<ConnectResponse, AppError> {
-    let db_type = req.db_type.clone().unwrap_or_else(|| {
-        if req.is_neo4j { "neo4j".to_string() } else { "lbug".to_string() }
-    });
-    match db_type.as_str() {
-        #[cfg(feature = "neo4j")]  "neo4j" => neo4j::connect(state, req).await,
-        #[cfg(feature = "lbug")]   "lbug"  => lbug::connect(state, req).await,
-        #[cfg(feature = "kuzu")]   "kuzu"  => kuzu::connect(state, req).await,
-        other => Err(AppError::SystemError(format!("不支持的数据库类型: {}", other))),
-    }
-}
-```
+`connect()` 优先使用 `req.db_type`，未提供时根据 `req.is_neo4j` 兼容旧参数。`#[cfg(feature = "...")]` 控制具体分支，未编译的引擎返回系统错误。连接验证成功后才会替换对应的连接槽。
 
 ### （2）execute
 
-执行前先检查连接状态：
-
-```rust
-pub async fn execute(state: &AppState, db_type: &str, cypher: &str) -> Result<GraphData, AppError> {
-    if !is_connected(state, db_type).await {
-        return Err(AppError::ConnectionError(format!("{} 尚未连接", db_type)));
-    }
-    match db_type { /* 分派到各引擎 */ }
-}
-```
+`execute()` 先检查所选引擎的连接槽。没有连接时直接返回 `ConnectionError`，已连接时按引擎转发完整的 Cypher 语句。Neo4j 使用会话中的目标业务库，Ladybug 与 Kuzu 调用共享的 `embedded::execute()`。
 
 ### （3）其他 Facade 方法
 
 | 方法 | Neo4j | Ladybug | Kuzu | 说明 |
 |------|-------|---------|------|------|
 | `list_databases` | `SHOW DATABASES` | 返回默认 | 返回默认 | 列出可用数据库 |
-| `switch_database` | 更新 `database` 字段 | 不支持 | 不支持 | 切换目标数据库 |
-| `get_schema_stats` | 4 条查询 | `show_tables()` | `show_tables()` | 获取 Schema 统计 |
+| `switch_database` | 验证通过后更新 `database` | 不支持 | 不支持 | 切换目标数据库 |
+| `get_schema_stats` | 统计节点总数、各标签及各类关系数 | `show_tables()` | `show_tables()` | 获取 Schema 统计 |
 | `disconnect` | 清除 `neo4j_graph` | 清除 `lbug_db` | 清除 `kuzu_db` | 断开连接 |
 
-## 5、通用工具函数
+## 5、值转换与异常
 
-### （1）is_write_query
+`integer_value()` 将绝对值超过 `9,007,199,254,740,991` 的整数转换为十进制字符串。这样 JSON 交给 JavaScript 解析时不会发生隐式舍入。序列化结果中的 `null` 仍然是空值，不能当作字符串 `"null"` 或数字零。
 
-```rust
-pub fn is_write_query(cypher: &str) -> bool {
-    let upper = cypher.to_uppercase();
-    ["CREATE", "MERGE", "SET ", "DELETE", "REMOVE", "DETACH"]
-        .iter().any(|kw| upper.contains(kw))
-}
-```
-
-通过关键字检测判断 Cypher 是否为写查询。注意 `"SET "` 带尾部空格，避免误匹配 `RESET` 等。
-
-### （2）extract_return_aliases
-
-```rust
-pub fn extract_return_aliases(cypher: &str) -> Vec<String>
-```
-
-解析 `RETURN` 子句中的别名列表。支持：
-- `RETURN n, m` → `["n", "m"]`
-- `RETURN n AS node, r AS rel` → `["node", "rel"]`
-- `RETURN n.name` → `["n"]`
-- 无 RETURN 时返回默认别名集：`["n", "m", "a", "b", "c", "r", "p", "node", "rel", "edge"]`
-
-### （3）find_keyword_pos
-
-```rust
-pub fn find_keyword_pos(haystack: &str, keyword: &str) -> Option<usize>
-```
-
-在字符串中查找 Cypher 关键字的位置，使用全词匹配（前后必须是非标识符字符）。
+驱动从返回行和列名提取数据，不需要根据用户输入猜测 `RETURN` 别名。Neo4j 的结果流遇到错误时返回 `AppError::QueryError`，调用方不能把此前已经读取的部分记录视作成功响应。嵌入式引擎建立连接和执行语句的错误也会通过同一错误类型传回桌面端。
 
 ---
 - 上一篇：[01-overview.md](./01-overview.md)

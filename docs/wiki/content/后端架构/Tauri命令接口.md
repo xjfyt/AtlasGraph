@@ -1,10 +1,13 @@
 # Tauri 命令接口
 
-<cite>
-**本文档引用的文件**
-- [lib.rs](file://src-tauri/src/lib.rs)
-- [useDatabaseActions.ts](file://src/hooks/useDatabaseActions.ts)
-</cite>
+> **旧版归档**　本文记录早期桌面版的实现。请查阅现行文档[Tauri 命令](../../../04-modules/02-backend/03-tauri-commands.md)。
+>
+> [归档目录](../../README.md) · [现行文档索引](../../../README.md)
+
+**相关源码（现行版本）**
+
+- [lib.rs](../../../../src-tauri/src/lib.rs)
+- [useDatabaseActions.ts](../../../../src/hooks/useDatabaseActions.ts)
 
 ## 目录
 

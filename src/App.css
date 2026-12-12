@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
   --color-bg-primary: var(--bg-primary);
@@ -55,7 +56,7 @@
   --text-primary: #334155;
   --text-heading: #0f172a;
   --text-muted: #64748b;
-  --text-faint: #94a3b8;
+  --text-faint: #687990;
   --text-code: #334155;
 
   --border: #e2e8f0;
@@ -66,7 +67,7 @@
   --accent-hover: #1d4ed8;
   --accent-bg: rgba(59,130,246,0.1);
   --accent-bg-strong: rgba(59,130,246,0.2);
-  --accent-text: #60a5fa;
+  --accent-text: #1d4ed8;
 
   --nav-bg: #ffffff;
   --nav-text: #64748b;
@@ -616,5 +617,66 @@ select.form-input {
   }
   .animate-slide-in-right {
     animation: slideInRight 0.2s ease;
+  }
+}
+
+.workspace-header, .browse-tools, .browse-tools button, .schema-heading, .schema-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.workspace-header {
+  padding: 0 20px;
+  min-height: 48px;
+  background: var(--bg-primary);
+  border-bottom: 1px solid var(--border);
+}
+.engine-label { font-weight: 600; color: var(--text-heading); }
+.browse-tools {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.browse-tools strong { margin-right: auto; color: var(--text-heading); }
+.browse-tools button {
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 12px;
+  gap: 6px;
+  cursor: pointer;
+}
+.browse-tools svg { width: 15px; height: 15px; color: var(--accent); }
+.browse-tools button:hover, .schema-entry:hover, .schema-heading:hover { background: var(--accent-bg); color: var(--accent); }
+.viewer-intro { padding: 14px; border-radius: 10px; background: var(--accent-bg); font-size: 12px; line-height: 1.8; margin-bottom: 10px; }
+.viewer-intro strong { color: var(--accent-text); font-size: 14px; }
+.viewer-intro p { margin-top: 4px; }
+.schema-heading, .schema-entry { cursor: pointer; width: 100%; padding: 7px 10px; border-radius: 7px; }
+.schema-heading { justify-content: space-between; background: var(--bg-secondary); font-weight: 600; margin-bottom: 4px; }
+.schema-entry { font-family: var(--font-mono); }
+.error-box { max-height: 20vh; overflow: auto; white-space: pre-wrap; }
+button:disabled { cursor: not-allowed; opacity: .65; }
+@media (max-width: 760px) {
+  .app-sidebar { position: absolute; height: 100%; left: 56px; z-index: 120; max-width: calc(100vw - 56px); box-shadow: var(--shadow-lg); }
+  .workspace-header { padding: 0 10px; gap: 6px; }
+  .workspace-header .soft-chip, .browse-tools strong, .engine-label { display: none; }
+  .browse-tools { padding: 6px; gap: 3px; justify-content: space-between; }
+  .browse-tools button { padding: 6px; }
+  main > div { padding: 6px !important; }
+}
+@media (max-width: 515px) {
+  .browse-tools svg { display: none; }
+  .browse-tools button { font-size: 11px; padding: 6px 4px; }
+}
+
+/* Android WebView may extend under the system bars in edge-to-edge mode. */
+@media (pointer: coarse) {
+  #root {
+    padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0)
+      env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
   }
 }

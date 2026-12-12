@@ -1,0 +1,13 @@
+{
+  "name": "atlas-graph-web",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "neo4j-driver": "^6.3.2"
+  }
+}

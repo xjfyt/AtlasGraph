@@ -21,14 +21,15 @@ AtlasGraph 使用 Zustand 5 进行状态管理，分为三个独立的 Store：
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `supportedDbs` | `string[]` | `["lbug", "neo4j"]` | 编译时启用的引擎列表 |
-| `dbType` | `string` | `"lbug"` | 当前选中的引擎 |
-| `uri` | `string` | `"neo4j://localhost:7687"` | Neo4j URI |
+| `mode` | `"desktop" \| "loading" \| "login" \| "viewer"` | 桌面为 `desktop`，浏览器初始为 `loading` | Web 通过 `/api/config` 获取当前模式 |
+| `supportedDbs` | `string[]` | `[]` | 桌面从编译结果读取，Web 仅支持 Neo4j |
+| `dbType` | `string` | `"neo4j"` | 当前选中的引擎 |
+| `uri` | `string` | `"bolt://localhost:7687"` | Neo4j URI |
 | `user` | `string` | `"neo4j"` | Neo4j 用户名 |
-| `password` | `string` | `"mimouse313"` | Neo4j 密码 |
+| `password` | `string` | 空字符串 | 本页内存中的凭据，不写入前端持久化存储 |
 | `lbugPath` | `string` | `"./data/db/graph.lbug"` | Ladybug 路径 |
 | `kuzuPath` | `string` | `"./data/db/graph.kuzu"` | Kuzu 路径 |
-| `engineStates` | `Record<string, EngineConnectionState>` | 各引擎的连接状态 | 按引擎独立维护 |
+| `engineStates` | `Record<string, EngineConnectionState>` | 全部未连接 | 按引擎独立维护 |
 | `schemaStats` | `any` | `null` | Schema 统计数据 |
 | `schemaLabels` | `string[]` | `[]` | 已知的 Label 列表 |
 | `schemaRelTypes` | `string[]` | `[]` | 已知的关系类型列表 |
@@ -54,7 +55,7 @@ interface EngineConnectionState {
 
 | 方法 | 说明 |
 |------|------|
-| `setDbType(type)` | 切换当前引擎 |
+| `switchEngine(engine)` | 通过 useDatabaseActions 切换引擎并重置当前视图 |
 | `updateEngineState(engine, patch)` | 更新指定引擎的连接状态（部分更新） |
 | `setSchemaStats(stats)` | 设置 Schema 统计 |
 | `resetSchema()` | 清空 Schema 数据 |
@@ -66,13 +67,13 @@ interface EngineConnectionState {
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `query` | `string` | `"MATCH (a)-[r]->(b) RETURN a, r, b LIMIT 25"` | 当前查询文本 |
-| `graphData` | `{ nodes: any[]; edges: any[] }` | `{ nodes: [], edges: [] }` | 已持久化的图数据 |
+| `graphData` | `GraphData` | `{ nodes: [], edges: [] }` | 当前视图数据，可含 `columns`、`rows` 和 `truncated` |
 | `tempData` | `{ nodes: any[]; edges: any[] }` | `{ nodes: [], edges: [] }` | 临时实体（未保存到数据库） |
 | `loading` | `boolean` | `false` | 查询加载中 |
 | `error` | `string` | `""` | 错误消息 |
 | `execTime` | `number \| null` | `null` | 最近一次查询执行时间（ms） |
 | `drawingEdgeSource` | `string \| null` | `null` | 正在绘制的边的源节点 ID |
-| `history` | `HistoryItem[]` | 从 localStorage 加载 | 查询历史（最多 50 条） |
+| `history` | `HistoryItem[]` | 桌面读取本地，Web 为空 | 查询历史（最多 50 条） |
 
 ### （2）HistoryItem
 
@@ -89,19 +90,19 @@ interface HistoryItem {
 
 | 方法 | 说明 |
 |------|------|
-| `setGraphData(data)` | 设置持久化图数据（覆盖） |
+| `setGraphData(data)` | 替换视图数据，不直接修改数据库 |
 | `setTempData(data)` | 设置临时数据（覆盖） |
-| `addHistory(query, nodes, edges)` | 添加历史记录（去重 + 持久化到 localStorage） |
+| `addHistory(query, nodes, edges)` | 按查询文本去重，仅桌面端写入 localStorage |
 | `clearHistory()` | 清除所有历史记录 |
 | `setDrawingEdgeSource(id)` | 设置/清除正在绘制的边的源节点 |
 
 ### （4）图数据合并策略
 
-`App.tsx` 中的 `mergeGraphData` 函数负责合并新旧图数据：
+`src/utils/database.ts` 中的 `mergeGraph(data, prev?)` 先放入已有节点和关系，再用新查询中的同 ID 对象更新。缺失的关系端点补为 `Unknown` 以便绘图。单次查询保留原始结果行。多次展开合并后只保留实体集合，避免把先前查询的列当成当前视图的列。
 
-1. 如果 `append` 模式，先将旧数据放入 Map
-2. 将新数据按 ID 去重后合并
-3. 自动补全关系端点缺失的节点（标记为 `Unknown` Label）
+### （5）切换上下文
+
+`useDatabaseActions.ts` 在切换引擎、切库成功和断开时调用 `resetView()`。工作区编号递增，未完成的查询回调会检查编号再写入数据。Schema 请求同时使用序号，避免较早的请求覆盖较新的刷新结果。
 
 ## 4、uiStore
 
@@ -162,7 +163,9 @@ type ActiveTool = "pointer" | "create_node" | "create_edge";
 | 数据 | 存储方式 | 说明 |
 |------|---------|------|
 | 主题模式 | `localStorage("theme-mode")` | `uiStore` 初始化时读取 |
-| 查询历史 | `localStorage("cypher-history")` | `graphStore` 初始化时读取，`addHistory` 时写入 |
+| 查询历史 | `localStorage("cypher-history")` | 仅桌面端读取和保存。Web 登录模式仅存于内存，退出时清除 |
+
+登录账号和查询记录可能包含敏感信息。`addHistory` 跳过含有常见密钥字段名的语句，仍应避免把凭据写进 Cypher。Web 只读浏览没有自定义语句历史。
 
 ---
 - 上一篇：[02-components.md](./02-components.md)
