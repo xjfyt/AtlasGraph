@@ -40,3 +40,7 @@ dist-demo
 !.env.example
 *.kuzu
 /data/
+
+# Release staging
+/release-assets/
+/SHA256SUMS

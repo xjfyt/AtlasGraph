@@ -1,44 +1,25 @@
-## v0.1.7
-Important
-本次为修复性版本，重点解决了 Neo4j 多数据库切换的关键问题，强烈建议使用 Neo4j 多库的用户升级。
-（v0.1.6 因 GitHub 不可变 Release 机制导致构建产物上传失败且 tag 名无法重用，故以 v0.1.7 重新发布，功能内容与 v0.1.6 一致。）
-关于版本的说明：AtlasGraph 采用类似架构发布体系，针对不同图数据库底层引擎推出了独立的扩展版本组合。
+[打开在线体验](https://xjfyt.github.io/AtlasGraph/) · [图文手册](https://github.com/xjfyt/AtlasGraph/blob/v0.2.0/docs/07-user-guide/01-manual.md) · [Android 使用说明](https://github.com/xjfyt/AtlasGraph/blob/v0.2.0/docs/07-user-guide/04-android.md) · [Docker 部署](https://github.com/xjfyt/AtlasGraph/blob/v0.2.0/docs/07-user-guide/02-web.md)
 
-### 🐞 修复问题
-- **修复了 Neo4j 切换数据库后查询不生效的问题**：此前界面显示已切换、实际查询仍打到连接时绑定的库，导致切库后查询结果为空白
-- 修复了切换数据库后 Schema 统计（节点/关系/标签数量）未跟随当前库刷新的问题
-- 修复了数据库列表（SHOW DATABASES）查询的兼容性，统一在 system 库执行
+## v0.2.0 的主要变化
 
-### 🚀 优化改进
-- 切换数据库时自动重新执行默认查询，画布即时刷新为目标库的数据
-- 统一以当前选中库作为查询路由的唯一真实来源，行为更可预期
+- 打开浏览器就能探索团队图谱。公开样例完全在浏览器中运行。要共享自己的 Neo4j，可用 Docker 部署免登录只读浏览，或让成员各自登录。
+- Android 客户端直连 Neo4j，使用正式签名、按架构拆分的 APK 和统一的图谱图标。平板和手机支持触控操作。
+- 改进图、表格和 RAW 之间的切换，支持按实体搜索、查看详情、展开邻居、编辑、导出和分享分类链接。
+- 修复 Neo4j 切库、负整数、反向路径的边方向及查询列顺序问题。本地库支持按 ID 精确编辑平行关系，并在本次连接中保留图投影。
+- 补充桌面、Web、Android 操作截图、Cypher 练习和复测步骤。
 
-### Windows (不再支持 Win7)
-#### 正常安装包 (推荐)
-- **64位**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_x64-setup.exe) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_x64-setup.exe) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_x64-setup.exe) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_x64-setup.exe) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_x64-setup.exe)
-- **ARM64 (仅支持 neo4j)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_arm64_en-US.msi)
+## 选一个下载
 
-#### 纯净免安装单体运行版 (Standalone)
-- **64位**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-neo4j-windows-x86_64.exe) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-kuzu-windows-x86_64.exe) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-lbug-windows-x86_64.exe) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-neo4j_kuzu-windows-x86_64.exe) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-neo4j_lbug-windows-x86_64.exe)
-- **ARM64 (仅支持 neo4j)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-standalone-neo4j-windows-arm64.exe)
+首次连接 Neo4j，可直接按系统下载下列版本。
 
-### macOS
-*(说明：下载并安装后，应用程序名称为纯净的 AtlasGraph，不再带有后缀以保持整洁)*
-- **Apple M芯片 (arm64)**:
-  [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_aarch64.dmg) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_aarch64.dmg) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_aarch64.dmg) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_aarch64.dmg) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_aarch64.dmg)
+| 系统 | 推荐文件 |
+|---|---|
+| Windows | [x64 安装包](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_x64-setup.exe) · [ARM64 安装包](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_arm64-setup.exe) |
+| macOS 13.3 及以上，Apple Silicon | [DMG](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_aarch64.dmg) |
+| Linux | [x64 DEB](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_amd64.deb) · [ARM64 DEB](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_arm64.deb) · 另有 RPM、AppImage |
+| Android | [ARM64 手机和平板](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_arm64-v8a.apk) · [x86_64 设备](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-neo4j_0.2.0_x86_64.apk) |
+| Docker | [Web 部署文件与示例数据](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/AtlasGraph-web_0.2.0.zip)，解压后在项目目录中按部署手册配置 |
 
-### Linux
-#### DEB包 (Debian系)
-- **64位 (amd64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_amd64.deb) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_amd64.deb) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_amd64.deb) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_amd64.deb) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_amd64.deb)
-- **ARM64 (arm64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_arm64.deb) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_arm64.deb) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_arm64.deb) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_arm64.deb) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_arm64.deb)
+**需要本地库时**，在 Assets 中按文件名找 `lbug`（Ladybug）、`kuzu` 或组合版 `neo4j_lbug`、`neo4j_kuzu`。两种本地引擎需分别打包。Windows ARM64 和 Android 提供 Neo4j 版。Windows 另有 MSI 和 `standalone` 免安装版。
 
-#### RPM包 (Redhat系)
-- **64位 (x86_64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j-0.1.7-1.x86_64.rpm) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu-0.1.7-1.x86_64.rpm) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug-0.1.7-1.x86_64.rpm) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu-0.1.7-1.x86_64.rpm) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug-0.1.7-1.x86_64.rpm)
-- **ARM64 (aarch64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j-0.1.7-1.aarch64.rpm) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu-0.1.7-1.aarch64.rpm) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug-0.1.7-1.aarch64.rpm) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu-0.1.7-1.aarch64.rpm) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug-0.1.7-1.aarch64.rpm)
-
-#### AppImage
-- **64位 (amd64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_amd64.AppImage) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_amd64.AppImage) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_amd64.AppImage) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_amd64.AppImage) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_amd64.AppImage)
-- **ARM64 (aarch64)**: [neo4j](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_0.1.7_aarch64.AppImage) | [kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-kuzu_0.1.7_aarch64.AppImage) | [lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-lbug_0.1.7_aarch64.AppImage) | [neo4j_kuzu](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_kuzu_0.1.7_aarch64.AppImage) | [neo4j_lbug](https://github.com/xjfyt/AtlasGraph/releases/download/v0.1.7/AtlasGraph-neo4j_lbug_0.1.7_aarch64.AppImage)
-
----
-> 如果您在使用中遇到任何问题，欢迎到 [Issues](https://github.com/xjfyt/AtlasGraph/issues) 反馈！
+**安装前**，请用 [SHA256SUMS](https://github.com/xjfyt/AtlasGraph/releases/download/v0.2.0/SHA256SUMS) 核对下载。Windows 和 macOS 包未使用商业开发者证书签名或公证，请遵循设备的安装策略。Android 旧调试包与正式版签名不同，先备份查询，再卸载旧调试包。正式包的签名证书指纹见 Android 手册。

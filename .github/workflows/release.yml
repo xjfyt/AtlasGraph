@@ -1,164 +1,169 @@
 name: Release
-
 on:
   push:
-    tags:
-      - 'v*' # 只有在推送类似 v0.1.0 这样的 tag 时才会触发构建
-  workflow_dispatch: # 允许在 GitHub Actions 网站上手动触发
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  create-release:
+  prepare:
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - name: Create Release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verify tag, versions and resources
         run: |
-          VERSION=${{ github.ref_name }}
-          # 先以草稿形式创建 release：仓库启用了 immutable releases，
-          # 正式发布后无法再上传资产，因此必须等所有构建上传完成后再发布
-          if ! gh release view $VERSION > /dev/null 2>&1; then
-            gh release create $VERSION --title "AtlasGraph $VERSION" --notes-file .github/release_notes.md --draft
+          [[ "$GITHUB_REF_TYPE" = tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          node -e '
+            const version = process.env.GITHUB_REF_NAME.slice(1);
+            for (const file of ["./package.json", "./package-lock.json", "./src-tauri/tauri.conf.json"]) {
+              if (require(file).version !== version) throw Error(file + " version mismatch");
+            }
+          '
+          grep -Fx "version = \"${GITHUB_REF_NAME#v}\"" src-tauri/Cargo.toml
+          npm ci
+          npm test
+          node scripts/app-icons.mjs --check
+      - name: Prepare draft and deployment archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft -q .isDraft)" = true
+          else
+            gh release create "$tag" --verify-tag --draft --title "AtlasGraph $tag" --notes-file .github/release_notes.md
           fi
+          zip="AtlasGraph-web_${tag#v}.zip"
+          git archive --format=zip --prefix="AtlasGraph-${tag#v}/" -o "$zip" HEAD -- Dockerfile .dockerignore compose.yaml compose.demo.yaml .env.example examples package.json package-lock.json tsconfig*.json vite.config.ts index.html public src web LICENSE docs/07-user-guide/02-web.md docs/07-user-guide/images/overview.png docs/07-user-guide/images/login.png
+          unzip -tq "$zip"
+          unzip -q "$zip" -d "$RUNNER_TEMP/web"
+          DEMO_PASSWORD=check-compose-only docker compose -f "$RUNNER_TEMP/web/AtlasGraph-${tag#v}/compose.demo.yaml" config -q
+          gh release upload "$tag" "$zip" --clobber
 
-  build:
-    needs: create-release
+  desktop:
+    needs: prepare
     permissions:
       contents: write
     strategy:
       fail-fast: false
       matrix:
-        # GitHub Actions 原生支持的物理机架构：Mac M芯片, Linux x86, Linux ARM, Windows x86, Windows ARM
-        platform: [macos-latest, ubuntu-24.04, ubuntu-24.04-arm, windows-latest, windows-11-arm]
-        # 所有可能的 feature 组合，kuzu 和 lbug 已经在逻辑中互斥分离
-        features: 
-          - 'neo4j'
-          - 'kuzu'
-          - 'lbug'
-          - 'neo4j,kuzu'
-          - 'neo4j,lbug'
-        exclude:
-          # kuzu 0.11.3 底部 C++ 强行绑定了 _AMD64_ 宏，导致 MSVC ARM64 编译报错，故剔除
+        platform: [macos-latest, ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
+        features: [neo4j, kuzu, lbug, 'neo4j,kuzu', 'neo4j,lbug']
+        include:
+          # Embedded C++ engines assume AMD64 under MSVC.
           - platform: windows-11-arm
-            features: 'kuzu'
-          - platform: windows-11-arm
-            features: 'lbug'
-          - platform: windows-11-arm
-            features: 'neo4j,kuzu'
-          - platform: windows-11-arm
-            features: 'neo4j,lbug'
-
+            features: neo4j
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 155
+    env:
+      FEATURES: ${{ matrix.features }}
+      PLATFORM: ${{ matrix.platform }}
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: lts/*
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Install Dependencies (Ubuntu only)
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install desktop build dependencies
         if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev cmake clang libclang-dev xdg-utils
-
-      - name: Modify configs for parallel builds
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev cmake clang libclang-dev xdg-utils patchelf rpm
+      - name: Install locked toolchain and dependencies
+        run: |
+          rustup show active-toolchain
+          rustc -vV
+          cargo --version
+          npm ci
+        shell: bash
+      - name: Build and bundle desktop client
         shell: bash
         run: |
-          # 提取逗号为下划线，作为文件名后缀，比如 neo4j_lbug
-          FEATURES_STR="${{ matrix.features }}"
-          SUFFIX="${FEATURES_STR//,/_}"
-          
-          echo "Building variant: $SUFFIX"
-          
-          # 动态修改 package.json 中的 features 使前端能读取到正确的环境变量或配置
-          node -e "
-            const fs = require('fs');
-            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            pkg.atlasConfig = pkg.atlasConfig || {};
-            pkg.atlasConfig.features = '${FEATURES_STR}'.split(',');
-            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
-          "
+          npm run tauri -- build --ci --features "$FEATURES" -- --locked --no-default-features || {
+            # The macOS disk image utility occasionally fails to mount a fresh volume.
+            [[ "$PLATFORM" = macos-latest && -d src-tauri/target/release/bundle/macos/AtlasGraph.app ]] || exit 1
+            sleep 10
+            npm run tauri -- bundle --ci --bundles dmg --features "$FEATURES"
+          }
+          node scripts/collect-bundles.mjs "$PLATFORM" "$FEATURES"
+      - name: Upload complete set to draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" release-assets/* --clobber
 
-      - name: Install frontend dependencies
-        run: npm install
-
-      # 使用官方 Tauri action 打包 (由于移除了 tagName 等参数，不再触发内置上传)
-      - name: Build Tauri
-        uses: tauri-apps/tauri-action@v0
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v7
         with:
-          # 透传特征参数并在最后附带 --no-default-features 至 Cargo
-          args: --features ${{ matrix.features }} -- --no-default-features
-
-      # 手动重命名 Bundle 防止冲突并上传到 Github Release
-      - name: Rename and Upload Bundles
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build both Android ABIs in release mode
         run: |
-          FEATURES_STR="${{ matrix.features }}"
-          SUFFIX="${FEATURES_STR//,/_}"
-          
-          # Iterate over all generated bundles and installers
-          find src-tauri/target/release/bundle -type f -name "AtlasGraph_*" | while read file; do
-            dir=$(dirname "$file")
-            filename=$(basename "$file")
-            
-            # e.g., AtlasGraph_0.1.5_aarch64.dmg -> AtlasGraph-neo4j_lbug_0.1.5_aarch64.dmg
-            new_name=$(echo "$filename" | sed "s/^AtlasGraph_/AtlasGraph-${SUFFIX}_/")
-            
-            mv "$file" "$dir/$new_name"
-            echo "Uploading $new_name to release ${{ github.ref_name }}..."
-            gh release upload ${{ github.ref_name }} "$dir/$new_name" --clobber
+          export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "build-tools;34.0.0" "ndk;29.0.14206865"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          npm ci
+          npm run tauri -- android init --ci --skip-targets-install
+          node scripts/prepare-android.mjs
+          npm run tauri -- android build --ci --apk --split-per-abi --target aarch64 x86_64 --features neo4j -- --no-default-features
+          for arch in arm64 x86_64; do
+            node tests/android-release.mjs src-tauri/gen/android/app/build/outputs/apk/"$arch"/release/*.apk
           done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-unsigned
+          path: src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
-      # 追加上传单体/纯净可执行文件 (免安装版，仅 Windows 保留)
-      - name: Upload Standalone Executable
-        if: startsWith(matrix.platform, 'windows')
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          FEATURES_STR="${{ matrix.features }}"
-          SUFFIX="${FEATURES_STR//,/_}"
-          
-          PLATFORM_NAME="${{ matrix.platform }}"
-          if [[ "$PLATFORM_NAME" == "windows-latest" ]]; then
-            OS_ARCH="windows-x86_64"
-            EXE_PATH="src-tauri/target/release/atlas-graph.exe"
-            EXT=".exe"
-          elif [[ "$PLATFORM_NAME" == "windows-11-arm" ]]; then
-            OS_ARCH="windows-arm64"
-            EXE_PATH="src-tauri/target/release/atlas-graph.exe"
-            EXT=".exe"
-          fi
-          
-          NEW_NAME="AtlasGraph-standalone-${SUFFIX}-${OS_ARCH}${EXT}"
-          
-          if [ -f "$EXE_PATH" ]; then
-            mv "$EXE_PATH" "./$NEW_NAME"
-            echo "Uploading $NEW_NAME to release ${{ github.ref_name }}..."
-            gh release upload ${{ github.ref_name }} "./$NEW_NAME" --clobber
-          else
-            echo "Warning: Standalone executable not found at $EXE_PATH"
-          fi
-
-  # 所有平台构建并上传成功后，才将草稿正式发布（发布后 release 即不可变）
-  publish-release:
-    needs: build
+  publish:
+    needs: [desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - name: Publish Release
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Verify release inventory, offline-signed APKs and checksums
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit ${{ github.ref_name }} --draft=false
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          gh release view "$tag" --json assets,isDraft,tagName > assets.json
+          node scripts/check-release.mjs "$tag" assets.json
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          gh release download "$tag" --pattern '*.apk'
+          for apk in *.apk; do bash scripts/verify-android.sh "$apk"; done
+          sha256sum --check --ignore-missing SHA256SUMS
+          gh release upload "$tag" SHA256SUMS --clobber
+          gh release edit "$tag" --draft=false --latest
