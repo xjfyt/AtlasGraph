@@ -46,10 +46,7 @@ jobs:
             gh release create "$tag" --verify-tag --draft --title "AtlasGraph $tag" --notes-file .github/release_notes.md
           fi
           zip="AtlasGraph-web_${tag#v}.zip"
-          git archive --format=zip --prefix="AtlasGraph-${tag#v}/" -o "$zip" HEAD -- Dockerfile .dockerignore compose.yaml compose.demo.yaml .env.example examples package.json package-lock.json tsconfig*.json vite.config.ts index.html public src web LICENSE docs/07-user-guide/02-web.md docs/07-user-guide/images/overview.png docs/07-user-guide/images/login.png
-          unzip -tq "$zip"
-          unzip -q "$zip" -d "$RUNNER_TEMP/web"
-          DEMO_PASSWORD=check-compose-only docker compose -f "$RUNNER_TEMP/web/AtlasGraph-${tag#v}/compose.demo.yaml" config -q
+          bash scripts/package-web.sh
           gh release upload "$tag" "$zip" --clobber
 
   desktop:
