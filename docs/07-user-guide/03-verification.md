@@ -25,8 +25,8 @@
 **测试环境与边界**
 
 - 桌面和 Android 的 Neo4j 驱动固定为 `neo4rs 0.9.0-rc.12`，用于修复负数和反向路径解析。明确的 `RETURN` 投影保留列顺序，零行也可显示列名。通配符或复杂表达式无法推断时按首行的键排序，零行可能没有列名。详见 [Neo4j 引擎](../03-database-engines/02-neo4j.md)。
-- 在 macOS ARM64 上使用匹配的动态引擎验证 Ladybug 和 Kuzu。另用仓库锁定的依赖从源码静态构建 Kuzu 0.11.3，确认不依赖外部 Kuzu 动态库。`neo4j,lbug` 和 `neo4j,kuzu` 两种组合各通过 12 项 Rust 测试，覆盖跨语句图投影和事务回滚。Kuzu 还执行了 PageRank、JSON、全文和向量检索。可按 [Kuzu 示例](../03-database-engines/04-kuzu.md) 复测。
-- 浏览器测试包含窄屏、触摸和公网示例。Android 实机与 APK 检查范围见 [Android 手册](04-android.md)。未在所有目标系统上逐一安装桌面包，未做生产并发、远程集群故障切换测试。
+- 在 macOS ARM64 上使用匹配的动态引擎验证 Ladybug 和 Kuzu。另从源码静态构建 Ladybug 0.16.1 并复测。Kuzu 0.11.3 在 v0.2.0 完成了静态构建和 DMG 检查，v0.2.1 本地使用匹配的动态库运行回归测试。`neo4j,lbug` 和 `neo4j,kuzu` 两种组合各通过 12 项 Rust 测试，覆盖跨语句图投影和事务回滚。Kuzu 还执行了 PageRank、JSON、全文和向量检索。可按 [Kuzu 示例](../03-database-engines/04-kuzu.md) 复测。
+- 浏览器测试包含窄屏、触摸和公网示例。Android 17 的 ARM64 平板还实测了 v0.2.0 至 v0.2.1 保留历史记录的覆盖升级。Android 实机与 APK 检查范围见 [Android 手册](04-android.md)。未在所有目标系统上逐一安装桌面包，未做生产并发、远程集群故障切换测试。
 
 ## 2、运行不依赖服务器的检查
 
