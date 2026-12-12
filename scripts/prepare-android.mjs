@@ -12,6 +12,15 @@ const main = join(app, "src/main");
 if (!existsSync(gradle)) {
   throw new Error("请先运行 npm run tauri -- android init --ci --skip-targets-install");
 }
+// Compile against API 37, but keep the existing API 36 target until the app
+// handles ACCESS_LOCAL_NETWORK permission prompts for direct LAN connections.
+// https://developer.android.com/privacy-and-security/local-network-permission
+const original = readFileSync(gradle, "utf8");
+const configured = original.replace(/^(\s*)targetSdk\s*=\s*37\b/m, "$1targetSdk = 36");
+if (!/^\s*compileSdk\s*=\s*37\b/m.test(configured) || !/^\s*targetSdk\s*=\s*36\b/m.test(configured)) {
+  throw new Error("Android SDK 配置不匹配，请使用项目锁定的 Tauri CLI 重新生成 Android 工程");
+}
+if (configured !== original) writeFileSync(gradle, configured);
 const { packages } = JSON.parse(execFileSync("cargo", [
   "metadata", "--format-version", "1", "--locked",
   "--no-default-features", "--features", "neo4j", "--filter-platform", "aarch64-linux-android",

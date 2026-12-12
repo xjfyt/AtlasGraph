@@ -279,7 +279,8 @@ impl QueryResult {
             .collect::<Result<Vec<_>, _>>()?;
         let rels = path.rels();
         let indices = path.indices();
-        if !indices.len().is_multiple_of(2) {
+        let (pairs, remainder) = indices.as_chunks::<2>();
+        if !remainder.is_empty() {
             return Err(invalid());
         }
         let mut current = nodes.first().ok_or_else(invalid)?;
@@ -287,7 +288,7 @@ impl QueryResult {
         let mut edges = Vec::new();
         // Bolt 路径格式为去重的节点、关系及 (带符号的关系序号, 下一节点下标) 序列。
         // 关系序号从 1 开始，负号表示逆着箭头遍历。下一节点可能曾经访问过。
-        for pair in indices.chunks_exact(2) {
+        for pair in pairs {
             let rel_index = pair[0]
                 .value
                 .unsigned_abs()

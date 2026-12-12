@@ -146,6 +146,8 @@ node scripts/prepare-android.mjs
 npm run tauri -- android build --ci --apk --split-per-abi --target aarch64 x86_64 --features neo4j -- --no-default-features
 ```
 
+v0.2.1 使用 API 37 编译，最低支持 API 24，目标版本仍为 API 36。根据 [Android 局域网访问规则](https://developer.android.com/privacy-and-security/local-network-permission)，目标版本达到 API 37 的应用通过 TCP 连接局域网设备时需要申请运行时权限。下一次提升目标版本前，需先实现按需授权，并用同一 Wi-Fi 下的 Neo4j 验证允许和拒绝两种情形。USB 端口转发无法覆盖这项检查。
+
 准备脚本把与 Rust 依赖匹配的证书校验组件、标准图标与圆形图标同步到生成项目，并启用 R8 及资源压缩。重新初始化 Android 或升级相关依赖后请再运行。发布构建只带 Neo4j，按 ABI 分包，Rust 开启 LTO 并去掉调试符号。开发调试时可加 `--debug`，请勿把调试包作为正式版本分发。
 
 ```bash
@@ -154,7 +156,7 @@ for arch in arm64 x86_64; do
 done
 ```
 
-本检查覆盖应用标识、版本、非调试配置、单一 ABI、原生库符号以及 [16 KiB ZIP 和 ELF 对齐](https://developer.android.com/guide/practices/page-sizes)。对齐检查不能代替在 16 KiB 系统上运行。
+本检查覆盖应用标识、版本号和升级编号、编译与目标 SDK、网络权限、非调试配置、单一 ABI、原生库符号以及 [16 KiB ZIP 和 ELF 对齐](https://developer.android.com/guide/practices/page-sizes)。对齐检查不能代替在 16 KiB 系统上运行。
 
 官方维护者在本地配置 `ANDROID_KEYSTORE` 和 `ANDROID_PASSWORD_FILE`，分别指向仓库外的密钥库和受保护的密码文件，密钥别名为 `atlasgraph`。用 `bash scripts/sign-android.sh "$APK_DIR"` 签署两个文件，输出目录须为绝对路径。若从隔离的构建副本签名，可将其 `app/build/outputs/apk` 的绝对路径作为第二个参数。脚本会用 [apksigner](https://developer.android.com/tools/apksigner) 校验签名并比对上方项目证书。私钥及密码需分开备份，禁止提交或打包。自行分发的派生版本请使用自己的应用标识和签名。
 

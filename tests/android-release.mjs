@@ -22,6 +22,14 @@ const run = (command, args, cwd) => execFileSync(command + exe, args, { cwd, enc
 const info = run(join(tools, "aapt"), ["dump", "badging", apk]);
 assert(info.includes(`package: name='${config.identifier}'`), "应用标识不匹配");
 assert(info.includes(`versionName='${version}'`), "安装包版本与仓库不一致");
+const [major, minor, patch] = version.split(".").map(Number);
+const code = major * 1_000_000 + minor * 1_000 + patch;
+assert(info.includes(`versionCode='${code}'`), "版本编号须与项目版本匹配，以便覆盖升级");
+assert(info.includes("sdkVersion:'24'"), "Android 最低版本应为 API 24");
+assert(info.includes("compileSdkVersion='37'"), "Android 应使用 API 37 编译");
+assert(info.includes("targetSdkVersion:'36'"), "在实现局域网运行时授权前应保持 targetSdk 36");
+assert(info.includes("uses-permission: name='android.permission.INTERNET'"), "缺少数据库连接所需的网络权限");
+assert(!info.includes("android.permission.ACCESS_LOCAL_NETWORK"), "targetSdk 36 无需声明额外的局域网授权");
 assert(!info.includes("application-debuggable"), "不能发布调试包");
 assert(info.includes(`launchable-activity: name='${config.identifier}.MainActivity'`), "未找到启动 Activity");
 const abi = /^native-code: '(arm64-v8a|x86_64)'\s*$/m.exec(info)?.[1];
