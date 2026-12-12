@@ -10,16 +10,21 @@
 
 | 入口 | 已验证的行为 | 预期 |
 |---|---|---|
+| [在线体验](https://xjfyt.github.io/AtlasGraph/) | 1360 和 390 像素宽度，本地和公网构建的查询、详情、分享链接重载、统计和搜索 | 访问项目子路径，只读取站点静态资源，无需请求数据库或服务端 API |
 | 前端 | 标识符转义、带引号的字符串、超大整数、跨表 ID、去重、表格、CSV 和分类分享链接 | 属性保持类型，同端点的多条边可区分 |
 | Web API | 两种模式、参数校验、无凭据与错误凭据、只读查询范围、结果条数、超时参数、错误信息、真实 Bolt 连接 | 共享接口拒绝自由查询，响应中不回传数据库密码 |
 | Docker 演示 | 全新命名卷、初始化、再次启动、Web 与数据库探活 | 4 类节点共 9 个，4 类关系共 12 条，seed 退出码为 0 |
 | Chromium 共享视图 | 选择 Person、重载分享链接、展开林夏、隐藏、搜索、深色、全屏、缩放布局、PNG/CSV/JSON、窄屏 | Person 有 3 人，林夏连出 3 条边，隐藏不改库 |
 | Chromium 账号登录 | 投影、历史、创建课程与关系、编辑时长、按编号回查、删除、语法错误、退出 | 新增时 10 个节点和 13 条关系，清理后回到 9 和 12 |
-| 桌面 Neo4j | 连接、切库失败后继续查询、负整数、空值、大整数、多批次、反向路径、读写与删除 | 451 行全部读取，反向路径保留实际边方向，查询中途失败能给出错误 |
-| 桌面 Ladybug、Kuzu | 建表、节点和关系、内部 ID、平行关系、只读重开、缺失文件 | 编辑指定边不误改另一条，只读连接不存在的库不会新建文件 |
+| 桌面 Neo4j | 连接、切库失败后继续查询、负整数、空值、大整数、多批次、反向路径、显式列顺序、零行列名、读写与删除 | 451 行全部读取，反向路径保留实际边方向，查询中途失败能给出错误 |
+| 桌面 Ladybug、Kuzu | 建表、节点和关系、内部 ID、平行关系、只读重开、缺失文件 | 编辑指定边不误改另一条。图投影可以跨语句访问，断开后可立即重开同一库。只读连接不存在的库不会新建文件 |
 | Android | 平板浏览器触摸、概览、图谱、标签统计及 ARM64 客户端直连、查询、断开 | 见 [Android 实测说明](04-android.md) |
 
-**边界**　桌面 Neo4j 使用固定版本 `neo4rs 0.9.0-rc.12`，用于修复负数和反向路径解析。返回列按名称排序，零行结果可能没有列名。Ladybug 使用匹配版本的 macOS ARM 动态库，Kuzu 0.11.3 在独立测试构建中验证了核心操作，未验证算法、全文、JSON、向量静态扩展。没有在本轮覆盖 Windows、Linux 桌面安装包、生产级并发或远程集群故障切换。Android 真机通过 USB 转发连接隔离演示库，尚未验证远程 TLS、移动端写入与导出。
+**测试环境与边界**
+
+- 桌面和 Android 的 Neo4j 驱动固定为 `neo4rs 0.9.0-rc.12`，用于修复负数和反向路径解析。明确的 `RETURN` 投影保留列顺序，零行也可显示列名。通配符或复杂表达式无法推断时按首行的键排序，零行可能没有列名。详见 [Neo4j 引擎](../03-database-engines/02-neo4j.md)。
+- 本机使用匹配的 macOS ARM64 动态引擎验证 Ladybug 和 Kuzu。Kuzu 0.11.3 的动态库内含静态链接的四个扩展，已执行 PageRank、JSON、全文和向量检索。可按 [Kuzu 示例](../03-database-engines/04-kuzu.md) 复测。
+- 浏览器测试包含窄屏、触摸和公网示例。Android 实机与 APK 检查范围见 [Android 手册](04-android.md)。未在所有目标系统上逐一安装桌面包，未做生产并发、远程集群故障切换测试。
 
 ## 2、运行不依赖服务器的检查
 
@@ -31,6 +36,10 @@ npm --prefix web ci
 npm test
 npm run test:web
 npm run build
+node scripts/app-icons.mjs --check
+npx playwright install chromium --only-shell
+npm run build:demo
+npm run test:demo
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features --features neo4j
 ```

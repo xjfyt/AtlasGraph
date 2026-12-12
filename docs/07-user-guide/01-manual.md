@@ -10,21 +10,22 @@ AtlasGraph 把数据库返回的节点和关系画成一张可以操作的图。
 
 | 我想做什么 | 使用入口 |
 |---|---|
+| 不安装任何软件，立即试用 | [打开在线体验](https://xjfyt.github.io/AtlasGraph/)，用内置团队样例练习第 2 节 |
 | 直接查看别人分享的图 | 打开对方提供的 Web 地址，阅读第 2 节 |
 | 在自己的电脑上跑示例 | 按 [Docker 部署](02-web.md) 启动演示库。默认地址为 [本机 Web](http://127.0.0.1:18080/) |
 | 用自己账号查询或修改 Neo4j | 桌面版或 Web 登录模式，阅读第 3 至 5 节 |
 | 不启动服务，直接打开本地文件 | 选择包含 Ladybug 或 Kuzu 的桌面包，阅读第 6 节 |
 | 使用安卓手机或平板 | 阅读 [Android 使用说明](04-android.md) |
 
-桌面用户可在 [Releases](https://github.com/xjfyt/AtlasGraph/releases) 选择与操作系统、CPU 和数据库引擎匹配的安装包。要体验本文完整功能，使用本次更新后的源码构建。安装 [开发环境](../02-getting-started/01-build.md) 后，进入项目根目录执行 `npm ci` 和 `npm run app:dev`。默认包含 Neo4j 和 Ladybug。采用 Kuzu 时，在 `package.json` 中将 `atlasConfig.features` 改为 `["neo4j","kuzu"]` 后重新构建，两个本地引擎不能打进同一个安装包。
+桌面用户可在 [Releases](https://github.com/xjfyt/AtlasGraph/releases) 选择与操作系统、CPU 和数据库引擎匹配的安装包。[下载与安装说明](05-release.md) 给出了各平台示例。若需要自行构建，安装 [开发环境](../02-getting-started/01-build.md) 后，进入项目根目录执行 `npm ci` 和 `npm run app:dev`。默认包含 Neo4j 和 Ladybug。采用 Kuzu 时，在 `package.json` 中将 `atlasConfig.features` 改为 `["neo4j","kuzu"]` 后重新构建，两个本地引擎不能打进同一个安装包。
 
 ## 2、示例操作一　用共享视图找出林夏参与的项目
 
 ### Step 1：读懂一张图
 
-打开示例的只读页面，点击「关系网络」。看左侧概览、画布和底部状态栏。这里将节点手动拖开以减少交叉线。
+打开[在线体验](https://xjfyt.github.io/AtlasGraph/)，点击「关系网络」。左侧是概览，画布底部显示结果数量。「团队布局」把人员放在项目和团队之间，便于顺着箭头读图。拖动节点或切换布局不会改变数据。
 
-![在 Android 平板上查看团队、人员、项目和技能的关系](images/android-web.png)
+![在线示例，林夏和周明都指向星图项目](images/online.png)
 
 操作结果：画面有 9 个节点、12 条关系。蓝色的 `Person` 是人，橙色的 `Project` 是项目。`林夏 → WORKS_ON → 星图` 表示林夏参与星图。箭头有方向，节点的上下左右位置只取决于布局。
 
@@ -260,7 +261,7 @@ MATCH (p:Person)-[r:LIVES_IN]->(c:City) RETURN p,r,c,id(r) AS atlas_rel_id
 
 ![Kuzu 只读重开 Alice 和 Shanghai 的关系](images/desktop-kuzu-readonly.png)
 
-操作结果：能看到两个节点和 LIVES_IN 关系。这里使用 Kuzu 0.11.3 核心验证，静态扩展未纳入本次测试。
+操作结果：能看到两个节点和 LIVES_IN 关系。如果还要做算法分析，请参考 [Kuzu 引擎说明](../03-database-engines/04-kuzu.md) 和[验收范围](03-verification.md)。
 
 ## 7、更多帮助
 

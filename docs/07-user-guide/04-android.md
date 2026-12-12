@@ -4,13 +4,13 @@
 >
 > **维护提示**　更新移动端布局、演示端口或应用标识时，请同步验证本页。
 
-分享一个图谱给同事看，优先选择 **浏览器**。需要直接连接自己的 Neo4j、编写 Cypher 时，可尝试 **Android 客户端**。两种方式可以连接同一份演示数据，但权限和连接地址不同。
+想快速体验，可以用手机打开 [公开样例](https://xjfyt.github.io/AtlasGraph/)。查看团队真实数据时，请使用管理员提供的 Web 地址。需要直连自己的 Neo4j、执行 Cypher 或编辑数据时，请安装 Android 客户端。应用标识为 `com.xjfyt.atlasgraph`，仅提供 64 位版本。客户端不内置数据库服务。
 
-| 验证对象 | 已验证范围 |
-|---|---|
-| Android 17 平板 · Edge | 真机打开本地 Docker 演示，拖动节点、查看详情、展开邻居和标签统计通过。 |
-| 手机浏览器 | 在 Chromium 触屏模拟中复测了 320、390、760、820 像素宽度，覆盖分享、查看详情和表格切换。 |
-| Android 17 平板 · 原生 ARM64 调试包 | APK 构建、验签和安装通过。真机直连 Neo4j，验证了触摸拖动、属性详情、展开邻居、Cypher 查询、表格切换和断开连接。 |
+| 入口 | 连接方式 | 适合的操作 |
+|---|---|---|
+| 在线体验 | 直接打开示例网址 | 无需账号，阅读公开团队样例 |
+| Web | 浏览器连接 HTTPS 服务 | 浏览管理员分享的图谱，或按站点设置登录 |
+| 签名 APK | 直接连接 Neo4j 的 Bolt 地址 | 查询、查看关系与属性、按账号权限修改数据库 |
 
 ## 1、通过浏览器打开共享图谱
 
@@ -25,6 +25,10 @@
 5. 选择一个标签或关系后点 **分享**，可将当前分类链接发送给有权访问同一服务的同事。搜索词、选中节点和手动调整的布局不会随链接保存。USB 调试使用的 `127.0.0.1` 链接只适用于本机。
 
 ![触摸标签统计后，结果自动显示为四行表格](./images/android-stats.png)
+
+手机竖屏时，在线体验会把团队、成员、项目和技能从左向右排列。点左上角的侧栏按钮可以切换标签。搜索「星图」，选择结果并展开邻居，能看到两位成员和项目使用的技能。
+
+![手机竖屏打开公开样例，节点按屏幕方向排列](images/online-mobile.png)
 
 ## 2、用 USB 调试本地 Docker 演示
 
@@ -47,43 +51,41 @@ adb -d shell am start -a android.intent.action.VIEW -d http://127.0.0.1:18085/
 adb -d reverse --remove tcp:18085
 ```
 
-## 3、构建 Android 客户端（实验性）
+## 3、选择和安装正式 APK
 
-当前构建针对 ARM64，使用 Tauri 的 Android WebView 展示和桌面版相同的操作界面，由设备上的 Rust 程序直接连接 Neo4j。此配置不编译 Ladybug 或 Kuzu，也不依赖 AtlasGraph Web 服务。若只需要浏览共享图谱，可以省略下列步骤。
+打开 [GitHub Releases](https://github.com/xjfyt/AtlasGraph/releases/latest)，选择 **Assets**。安装前按[发布手册](05-release.md)校验文件。Android 7.0（API 24）及以上还需设备和系统支持相应 64 位架构。建议保持 Android System WebView 为更新版本。
 
-在开发电脑上准备项目的 [基础构建环境](../02-getting-started/01-build.md)，再安装 JDK 17 和 Android SDK。使用 Android Studio 的 SDK Manager 安装 Platform-Tools、Android SDK Platform 36、Build-Tools 34.0.0 和 35.0.0、NDK 29.0.14206865。下例适用于 macOS 的 Bash 或 Zsh，按安装位置修改 SDK 目录。
+| 系统 ABI | v0.2.0 的下载文件 |
+|---|---|
+| `arm64-v8a`，常见手机、平板 | `AtlasGraph-neo4j_0.2.0_arm64-v8a.apk` |
+| `x86_64`，部分模拟器和 Intel 设备 | `AtlasGraph-neo4j_0.2.0_x86_64.apk` |
+
+1. 从设备的下载目录打开对应 APK。按系统提示确认来源和应用名称。在受管设备上请遵守组织策略，无法安装时可直接使用浏览器。
+2. **从旧调试版迁移**时，请先把需要保留的查询复制到安全位置。调试版与正式版签名不同，卸载旧应用会清除本机记录，但不会删除 Neo4j 的数据库。使用相同签名和更高版本升级正式包时可直接更新。
+3. 打开 AtlasGraph。启动器显示与 [项目图标](../../public/favicon.png) 一致的蓝绿色图谱。若安装后仍显示旧图标，请在系统应用信息中核对应用标识、版本和图标。
+4. 如有 Android SDK，可在电脑上检查设备架构和下载包签名。请核对的是签名**证书** SHA-256，它与每个版本下载文件的 SHA-256 含义不同。
 
 ```bash
-export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
-export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
-
-# 在项目根目录执行
-npm ci
-rustup target add aarch64-linux-android
-npm run tauri -- android init --ci --skip-targets-install
-node scripts/prepare-android.mjs
-npm run tauri -- android build --apk --target aarch64 --debug --features neo4j -- --no-default-features
+adb -d shell getprop ro.product.cpu.abilist
+apksigner verify --verbose --print-certs AtlasGraph-neo4j_0.2.0_arm64-v8a.apk
 ```
 
-首次初始化后会生成 `src-tauri/gen/android/`。准备脚本从锁定的 Rust 依赖中复制 Android 证书校验组件，重复执行不会重复添加 Gradle 配置。重新生成 Android 项目或升级相关依赖后，请再运行该脚本。普通代码改动后只需重新构建。末尾的 `--no-default-features` 会传给 Cargo，避免带入桌面默认的嵌入式引擎。
+正式签名证书的 SHA-256 指纹如下，比较时可忽略冒号和大小写。
 
-构建命令会输出 APK 路径。虽然生成的文件名中有 `universal`，本次只编译了 `arm64-v8a` 架构。该包使用本地调试签名并允许调试 WebView，仅供开发测试。不要向用户分发调试包或将签名密钥提交到仓库。
+```text
+4C:3E:E5:39:D7:54:F7:33:84:BF:32:06:C1:90:0C:78:D0:98:92:43:C3:A4:15:9B:F0:E5:24:70:F3:FC:84:CC
+```
 
 ## 4、用客户端连接同一份演示库
 
-用已经授权的 USB 设备测试时，可将手机的 `17688` 端口转发到电脑上的 Neo4j。请先核对目标设备和包名，避免覆盖已有安装。运行安装命令后，留意平板上的确认提示。安装成功时，终端显示 `Success`。
+如果团队已有数据库，直接填写管理员提供的地址，如 `bolt+s://graph.example.org:7687`，无需 USB 转发。浏览器使用的 `https://` 地址、Neo4j Browser 的 `7474` 端口和 Bolt 连接端口用途不同。
+
+测试电脑上的隔离演示库时，按第 2 节的端口说明执行下列命令。若使用默认 Compose 设置，把右侧端口改为 `17687`。手机上的 URI 一律填写设备侧端口。
 
 ```bash
-adb -d shell pm list packages com.xjfyt.atlasgraph
-# 仅在上一行没有输出时安装。-R 会拒绝覆盖已安装的同名应用
-adb -d install -R --no-incremental src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 adb -d reverse --no-rebind tcp:17688 tcp:17688
 adb -d shell am start -n com.xjfyt.atlasgraph/.MainActivity
 ```
-
-若安装命令返回 `INSTALL_FAILED_USER_RESTRICTED`，请先停止操作。由设备所有者确认是否允许安装测试包。受管理的设备请遵守组织规定，也可以直接使用第 1 节的浏览器方案。
 
 1. 在 **查询与连接** 中填写 `bolt://127.0.0.1:17688`，用户名和数据库名均为 `neo4j`，密码取自演示库 `.env` 中的 `DEMO_PASSWORD`。
 2. 点 **连接**，检查左侧图谱概览。演示库应有 9 个节点、12 条关系。这里使用数据库账号自身的权限，Web 端的 `viewer` 限制不会应用到直接连接。只需查看时应使用专用只读账号。
@@ -103,9 +105,49 @@ MATCH (n:Person) RETURN count(n) AS total
 adb -d reverse --remove tcp:17688
 ```
 
-连接远程数据库时，请改用设备可访问且具备受信任证书的 Neo4j 地址，如 `bolt+s://graph.example.org:7687`。无需 USB 端口转发。不要为方便测试将演示库的 Bolt 端口直接发布到公网。
+## 5、常见问题
+
+| 现象 | 排查步骤 |
+|---|---|
+| 安装包与设备不兼容 | 核对 ABI、Android 版本和系统是否允许第三方安装。`INSTALL_FAILED_USER_RESTRICTED` 需要设备所有者或管理员处理 |
+| 连接超时 | 检查是否把手机自身的 `127.0.0.1` 当成电脑地址，检查 `adb reverse --list` 或专网连通性 |
+| 加密连接验证失败 | 核对主机名、证书链和设备时间。使用受信任的证书及 `bolt+s`。不要把服务器验证关闭作为常规解决方案 |
+| Web 能看，APK 无法登录 | Web 共享入口由服务端持有凭据。直连需有个人数据库账号和到 Bolt 端口的网络权限 |
+| 查询返回一行但图里没有节点 | 计数或字符串等标量会进入 Table。返回节点、关系或路径后切到 Graph |
+
+生产连接使用可信网络和受信任证书。不要将本地演示库的 Bolt 端口直接公开到互联网。
+
+## 6、从源码构建和验证
+
+先安装 [桌面开发环境](../02-getting-started/01-build.md)，再安装 JDK 17、Android SDK Platform 36、Platform-Tools、Build-Tools 34.0.0 和 35.0.0、NDK 29.0.14206865。下例适用于 macOS，按安装位置调整 SDK 目录。
+
+```bash
+export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+npm ci
+rustup target add aarch64-linux-android x86_64-linux-android
+npm run tauri -- android init --ci --skip-targets-install
+node scripts/prepare-android.mjs
+npm run tauri -- android build --ci --apk --split-per-abi --target aarch64 x86_64 --features neo4j -- --no-default-features
+```
+
+准备脚本把与 Rust 依赖匹配的证书校验组件、标准图标与圆形图标同步到生成项目，并启用 R8 及资源压缩。重新初始化 Android 或升级相关依赖后请再运行。发布构建只带 Neo4j，按 ABI 分包，Rust 开启 LTO 并去掉调试符号。开发调试时可加 `--debug`，请勿把调试包作为正式版本分发。
+
+```bash
+for arch in arm64 x86_64; do
+  node tests/android-release.mjs src-tauri/gen/android/app/build/outputs/apk/"$arch"/release/*.apk
+done
+```
+
+本检查覆盖应用标识、版本、非调试配置、单一 ABI、原生库符号以及 [16 KiB ZIP 和 ELF 对齐](https://developer.android.com/guide/practices/page-sizes)。对齐检查不能代替在 16 KiB 系统上运行。
+
+官方维护者在本地配置 `ANDROID_KEYSTORE` 和 `ANDROID_PASSWORD_FILE`，分别指向仓库外的密钥库和受保护的密码文件，密钥别名为 `atlasgraph`。用 `bash scripts/sign-android.sh "$APK_DIR"` 签署两个文件，输出目录须为绝对路径。脚本会用 [apksigner](https://developer.android.com/tools/apksigner) 校验签名并比对上方项目证书。私钥及密码需分开备份，禁止提交或打包。自行分发的派生版本请使用自己的应用标识和签名。
 
 ---
 
+- [验收与复测](03-verification.md)
+- [下载、安装与发布](05-release.md)
 - [返回操作手册](01-manual.md)
 - [返回文档索引](../README.md)

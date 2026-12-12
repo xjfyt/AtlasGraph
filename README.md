@@ -6,18 +6,23 @@
 
 AtlasGraph 可以从一个节点出发，沿关系查找相邻实体，也可以执行 Cypher，查看图、数据表或 JSON。桌面客户端适合连接不同数据库和操作本地文件。Web 服务适合把一份 Neo4j 图谱分享给团队，或者让成员用自己的账号登录。
 
-![在平板浏览器里查看一张团队项目图谱，节点已手动拖开](docs/07-user-guide/images/android-web.png)
+[**谁参与了星图项目？**](https://xjfyt.github.io/AtlasGraph/) 打开示例，点击橙色的「星图」，选择「展开邻居」。沿着指向项目的两条 `WORKS_ON` 关系，可以找到林夏和周明。示例在浏览器内运行，无需安装、注册或提供数据库地址。
+
+[![在线体验中的团队图谱，人物、项目与技能之间用有向边连接](docs/07-user-guide/images/online.png)](https://xjfyt.github.io/AtlasGraph/)
 
 ## 选一个入口
 
 | 入口 | 数据库 | 能做什么 |
 |---|---|---|
+| [在线体验](https://xjfyt.github.io/AtlasGraph/) | 内置团队样例 | 搜索、查看详情、探索关系、分享分类链接，数据只读 |
 | 桌面客户端 | Neo4j、Ladybug 或 Kuzu | 远程连接、选择数据库、本地库读写或只读打开、查询和图形编辑 |
 | Web · 共享浏览 | 服务器指定的 Neo4j | 免登录浏览、搜索、展开邻居、标签统计、分享分类链接和导出。服务端只执行预置查询 |
 | Web · 账号登录 | 服务器指定的 Neo4j | 用各自账号执行 Cypher 和编辑，权限由数据库决定 |
-| Android | [使用说明与实测范围](docs/07-user-guide/04-android.md) | 手机和平板浏览器支持触摸操作。实验性 ARM64 客户端已在 Android 17 平板实测直连 Neo4j |
+| Android | [使用说明与实测范围](docs/07-user-guide/04-android.md) | 签名 APK 直连 Neo4j，提供 ARM64 和 x86_64。也可以用手机或平板浏览器打开 Web 版 |
 
 ## 用 Docker 打开第一张图
+
+可以从 [Releases](https://github.com/xjfyt/AtlasGraph/releases/latest) 下载 `AtlasGraph-web_版本.zip` 并进入解压目录，跳过下面前两行。也可以直接克隆仓库。
 
 在装有 Docker Compose 的电脑上打开终端。以下示例适用于 Bash 或 Zsh，使用独立 Neo4j 数据卷，首次构建会下载镜像和依赖。
 
@@ -42,7 +47,7 @@ docker compose -f compose.demo.yaml down
 
 ## 运行桌面客户端
 
-从 [Releases](https://github.com/xjfyt/AtlasGraph/releases) 选择与系统和数据库匹配的版本。本文展示当前主分支功能，新功能需要使用当前源码或包含这些更新的安装包。
+从 [Releases](https://github.com/xjfyt/AtlasGraph/releases) 选择与系统和数据库匹配的版本。见[下载、安装与校验](docs/07-user-guide/05-release.md)。只连接远程库时选 `neo4j`，使用本地数据库时按需选择 `lbug` 或 `kuzu`。
 
 源码构建建议使用 Node.js 24、仓库指定的 Rust 1.95.0 和 [Tauri 系统依赖](docs/02-getting-started/01-build.md)。嵌入式引擎还需要 CMake、C++ 工具链和 Clang。
 

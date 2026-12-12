@@ -8,12 +8,15 @@
 
 | 使用场景 | 配置 | 访问者看到什么 |
 |---|---|---|
+| 免安装看样例 | [GitHub Pages](https://xjfyt.github.io/AtlasGraph/) | 在浏览器中读取公开样例，支持搜索、展开、切换布局和分享 |
 | 在自己的电脑上体验 | 演示编排，默认 `viewer` | 9 个节点、12 条关系，可直接探索 |
 | 在内网展示一个图谱 | 已有库编排，`viewer` | 免登录，只能运行服务端预置查询，可以搜索、展开、看属性和下载 |
 | 成员分别执行 Cypher | 已有库编排，`login` | 使用各自的 Neo4j 账号，可做的操作取决于该账号权限 |
 | 需要打开本机 Ladybug 或 Kuzu 文件 | 使用桌面客户端 | 读取本机文件，支持只读打开 |
 
-浏览器只连接 AtlasGraph 同源服务。服务端从环境读取 Neo4j 地址，使用 Bolt 驱动访问数据库。不要把前端 `dist` 单独放到静态站点，也不要把数据库凭据写进 `VITE_*` 环境变量。
+公开体验构建使用 `npm run build:demo`，产物是 `dist-demo/`，默认站点路径为 `/AtlasGraph/`。其中只有示例数据，没有登录和数据库连接入口。可用 `npm run test:demo` 在本地验证。若使用其他站点路径，需同步调整 Vite 的 `--base` 与测试地址。
+
+部署真实图谱时，浏览器只连接 AtlasGraph 同源服务。服务端从环境读取 Neo4j 地址，使用 Bolt 驱动访问数据库。不要把前端 `dist` 单独放到静态站点，也不要把数据库凭据写进 `VITE_*` 环境变量。
 
 ```text
 浏览器 ── HTTPS ── 反向代理 ── AtlasGraph Web :8080 ── Bolt ── Neo4j
@@ -25,6 +28,8 @@
 **只读仍然允许查看和导出数据。** 任何能访问 viewer 的人都有机会看到所连账号能读到的节点、关系、标签和属性。25 条样本上限不能用来保护其他记录。分享前先准备脱敏副本或专用只读账号，按需要在反向代理增加认证和访问范围限制。演示库使用初始化账号，只适合隔离练习。
 
 ## 2、从零启动独立演示库
+
+使用 [Releases](https://github.com/xjfyt/AtlasGraph/releases/latest) 中的 `AtlasGraph-web_版本.zip` 时，先解压并进入包含 `compose.demo.yaml` 的目录，从下面的 `docker compose version` 开始。压缩包包含构建材料，首次启动需要联网下载依赖。
 
 安装带 Compose v2 或以上版本的 Docker 环境。下列命令在 macOS、Linux 的 Bash 或 Zsh 中执行。Windows 可使用 WSL。macOS 也可以启动 OrbStack 后在终端执行。
 

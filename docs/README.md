@@ -13,7 +13,9 @@
 | **使用手册** | [图文操作手册](07-user-guide/01-manual.md) | 连接数据库、查图、编辑、导出和本地库实操 |
 | | [Web 与 Docker 部署](07-user-guide/02-web.md) | 演示环境、共享浏览、账号登录和反向代理 |
 | | [验收与复测](07-user-guide/03-verification.md) | 自动测试、实测范围和已知限制 |
-| | [Android 使用说明](07-user-guide/04-android.md) | 手机和平板操作及真机验证 |
+| | [Android 使用说明](07-user-guide/04-android.md) | 选择签名 APK、触屏操作、直连 Neo4j、排错 |
+| | [下载、安装与发布](07-user-guide/05-release.md) | 桌面安装包、版本校验、图标和跨平台构建 |
+| | [免安装在线体验](https://xjfyt.github.io/AtlasGraph/) | 点击图中项目，沿关系找到参与成员 |
 | | [旧版 Wiki 对照索引](wiki/README.md) | 历史材料与现行文档对照 |
 | **概述** | `01-overview/` | 项目介绍、整体架构、技术栈 |
 | | [01-introduction.md](./01-overview/01-introduction.md) | 项目定位与核心能力 |

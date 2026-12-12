@@ -6,16 +6,20 @@
 
 AtlasGraph connects to graph databases, renders relationships and lets you inspect and edit graph data. Run the desktop client to work with local databases, or deploy the Web service to share a Neo4j graph with a team.
 
-![The demo graph on an Android tablet after dragging nodes apart](docs/07-user-guide/images/android-web.png)
+[Try the interactive demo](https://xjfyt.github.io/AtlasGraph/). Select the orange 星图 project and expand its neighbors. Follow the two incoming WORKS_ON edges to see who is involved. All nine nodes and twelve edges are bundled in the page. No credentials are required.
+
+[![Interactive team graph with people, projects and skills](docs/07-user-guide/images/online.png)](https://xjfyt.github.io/AtlasGraph/)
 
 | Client | Data source | Access |
 |---|---|---|
 | Desktop | Neo4j, Ladybug or Kuzu | Cypher, visual editing, database selection and local read-only access |
 | Web viewer | Server-configured Neo4j | Anonymous access to preset queries, search, expansion, label counts and downloads |
 | Web login | Server-configured Neo4j | Individual database credentials and database-enforced privileges |
-| Android | [Setup and test coverage](docs/07-user-guide/04-android.md) | Browser touch controls and an experimental ARM64 Neo4j client, both tested on an Android 17 tablet |
+| Android | [Setup and test coverage](docs/07-user-guide/04-android.md) | Signed ARM64 and x86_64 APKs for direct Neo4j access, plus browser touch controls. ARM64 tested on an Android 17 tablet |
 
-## Try the demo
+Download a [release](https://github.com/xjfyt/AtlasGraph/releases/latest) by platform and database engine. The [installation guide](docs/07-user-guide/05-release.md) covers filenames and SHA-256 verification. The Web ZIP includes Compose files and sample data.
+
+## Run the demo locally
 
 Run the following in Bash or Zsh with Docker Compose installed. A dedicated Neo4j volume is created and populated from [team.cypher](examples/team.cypher).
 
