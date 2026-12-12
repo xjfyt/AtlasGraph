@@ -18,12 +18,14 @@
 | Chromium 账号登录 | 投影、历史、创建课程与关系、编辑时长、按编号回查、删除、语法错误、退出 | 新增时 10 个节点和 13 条关系，清理后回到 9 和 12 |
 | 桌面 Neo4j | 连接、切库失败后继续查询、负整数、空值、大整数、多批次、反向路径、显式列顺序、零行列名、读写与删除 | 451 行全部读取，反向路径保留实际边方向，查询中途失败能给出错误 |
 | 桌面 Ladybug、Kuzu | 建表、节点和关系、内部 ID、平行关系、只读重开、缺失文件 | 编辑指定边不误改另一条。图投影可以跨语句访问，断开后可立即重开同一库。只读连接不存在的库不会新建文件 |
-| Android | 平板浏览器触摸、概览、图谱、标签统计及 ARM64 客户端直连、查询、断开 | 见 [Android 实测说明](04-android.md) |
+| Android | Android 17 平板浏览器触摸及 ARM64 签名 APK 直连、增删改查、导出、TLS 拒绝场景、断开 | 9 个节点和 12 条关系变成 11 和 13，清理后回到 9 和 12。见 [Android 实测说明](04-android.md) |
+| 分发包 | 下载 GitHub Actions 产出的 Neo4j 版，检查 macOS ARM64 的 DMG、Linux x64 的 DEB 和 RPM、Windows x64 和 ARM64 的独立程序和安装向导 | DMG 内的 ICNS、Linux 的 128 像素图标、Windows 可执行文件中 6 种尺寸的图标与项目资源一致 |
+| Web ZIP | 解压后构建 Docker 镜像，连接演示库，调用 `/healthz` 和 `/api/get_schema_stats` | 根目录的部署说明和两张配图可以打开，探活通过，统计为 9 个节点和 12 条关系 |
 
 **测试环境与边界**
 
 - 桌面和 Android 的 Neo4j 驱动固定为 `neo4rs 0.9.0-rc.12`，用于修复负数和反向路径解析。明确的 `RETURN` 投影保留列顺序，零行也可显示列名。通配符或复杂表达式无法推断时按首行的键排序，零行可能没有列名。详见 [Neo4j 引擎](../03-database-engines/02-neo4j.md)。
-- 本机使用匹配的 macOS ARM64 动态引擎验证 Ladybug 和 Kuzu。Kuzu 0.11.3 的动态库内含静态链接的四个扩展，已执行 PageRank、JSON、全文和向量检索。可按 [Kuzu 示例](../03-database-engines/04-kuzu.md) 复测。
+- 在 macOS ARM64 上使用匹配的动态引擎验证 Ladybug 和 Kuzu。另用仓库锁定的依赖从源码静态构建 Kuzu 0.11.3，确认不依赖外部 Kuzu 动态库。`neo4j,lbug` 和 `neo4j,kuzu` 两种组合各通过 12 项 Rust 测试，覆盖跨语句图投影和事务回滚。Kuzu 还执行了 PageRank、JSON、全文和向量检索。可按 [Kuzu 示例](../03-database-engines/04-kuzu.md) 复测。
 - 浏览器测试包含窄屏、触摸和公网示例。Android 实机与 APK 检查范围见 [Android 手册](04-android.md)。未在所有目标系统上逐一安装桌面包，未做生产并发、远程集群故障切换测试。
 
 ## 2、运行不依赖服务器的检查
