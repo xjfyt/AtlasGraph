@@ -43,9 +43,45 @@ LIMIT 25
 
 优先使用“图谱概览”中的关系入口，客户端会加入所需的 ID 列。若现有查询仅返回路径或没有可用的关系内部 ID，应重新查询后再编辑。遇到锁冲突时，先断开其他占用库文件的连接。
 
-## 4、给驱动维护者
+## 4、验证图算法、全文和向量检索
 
-`embedded.rs` 根据编译特性把选中的 crate 作为 `engine` 导入。同步操作由 `spawn_blocking` 调度，`with_connection` 在工作线程内获取对应库的锁。更改值转换、内部 ID 或统计逻辑后，请分别编译两个引擎并运行对应测试，避免一个特性的代码变更破坏另一种构建。
+在 Kuzu 的空白测试库中以读写模式逐行运行。先用第一条命令确认已加载 `ALGO`、`FTS`、`JSON`、`VECTOR`。项目默认的 Kuzu 依赖启用了这四个扩展，来源应显示 `STATIC LINK`。
+
+```cypher
+CALL SHOW_LOADED_EXTENSIONS() RETURN *
+CREATE NODE TABLE Article(id INT64, title STRING, embedding FLOAT[2], PRIMARY KEY(id))
+CREATE REL TABLE CITES(FROM Article TO Article)
+CREATE (a:Article {id:1, title:'graph networks', embedding:[1.0, 0.0]}), (b:Article {id:2, title:'search', embedding:[0.0, 1.0]}), (a)-[:CITES]->(b)
+```
+
+第一篇文章引用第二篇。在当前连接中创建名为 `papers` 的图投影，再计算 PageRank。结果应有两行，第二篇文章的排名分数更高。图投影属于当前连接，断开再打开后要重新执行第一行。表和已提交的数据会保留。
+
+```cypher
+CALL PROJECT_GRAPH('papers', ['Article'], ['CITES'])
+CALL PAGE_RANK('papers') RETURN node.id AS id, rank ORDER BY id
+```
+
+接下来解析 JSON 数组，给文章标题建全文索引，再给二维向量建索引。数组长度应为 3，两种检索都应命中编号 1 的文章。建索引语句只需执行一次。
+
+```cypher
+RETURN json_array_length('[1,2,3]') AS len
+CALL CREATE_FTS_INDEX('Article', 'fts', ['title'])
+CALL QUERY_FTS_INDEX('Article', 'fts', 'graph') RETURN node.id AS id
+CALL CREATE_VECTOR_INDEX('Article', 'vec', 'embedding')
+CALL QUERY_VECTOR_INDEX('Article', 'vec', CAST([1.0, 0.0] AS FLOAT[2]), 1) RETURN node.id AS id
+```
+
+## 5、给驱动维护者
+
+`embedded.rs` 根据编译特性把选中的 crate 作为 `engine` 导入。每个已连接的本地库由一个工作线程同时持有 `Database` 和借用它的 `Connection`。`with_connection` 将操作发送到该线程，按顺序执行。断开连接时等到文件锁释放才返回。
+
+修改本地驱动后，分别执行两个引擎的测试。测试在临时目录建库，覆盖图投影、只读重开、文件锁释放和节点关系操作。Kuzu 测试还会执行本页的四类扩展查询。
+
+```bash
+cd src-tauri
+cargo test --locked --no-default-features --features kuzu --test embedded
+cargo test --locked --no-default-features --features lbug --test embedded
+```
 
 ---
 - 上一篇：[03-ladybug.md](./03-ladybug.md)

@@ -5,7 +5,9 @@ use super::{
 use neo4rs::{query, BoltMap, BoltNode, BoltPath, BoltType, ConfigBuilder, Graph, Row};
 use serde::{de::IntoDeserializer, Deserialize};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
+
+mod projection;
 
 // 连接池与当前数据库必须一起切换，其他引擎的连接不能改写这个数据库名。
 #[derive(Clone)]
@@ -77,7 +79,7 @@ pub async fn execute(state: &AppState, cypher: &str) -> Result<GraphData, AppErr
         .execute_on(session.database.as_str(), query(cypher))
         .await
         .map_err(query_error)?;
-    let mut result = QueryResult::default();
+    let mut result = QueryResult::new(cypher);
     while let Some(row) = stream.next().await.map_err(query_error)? {
         result.push_row(&row)?;
     }
@@ -189,18 +191,38 @@ struct QueryResult {
 }
 
 impl QueryResult {
-    fn push_row(&mut self, row: &Row) -> Result<(), AppError> {
-        // neo4rs 只公开无序映射。用真实列名排序，无需解析 RETURN、别名、通配符或子查询。
-        let fields = row
-            .to_strict::<BTreeMap<String, BoltType>>()
-            .map_err(query_error)?;
-        if self.data.rows.is_empty() {
-            self.data.columns = fields.keys().cloned().collect();
+    fn new(cypher: &str) -> Self {
+        Self {
+            data: GraphData {
+                columns: projection::columns(cypher).unwrap_or_default(),
+                ..GraphData::default()
+            },
+            ..Self::default()
         }
-        let cells = fields
-            .values()
-            .map(|v| self.value(v))
-            .collect::<Result<_, _>>()?;
+    }
+
+    fn push_row(&mut self, row: &Row) -> Result<(), AppError> {
+        if self.data.rows.is_empty() {
+            // 通配符、隐式列或无法确认的表达式统一回退到真实列名排序。
+            let actual: HashSet<_> = row.keys().into_iter().map(|k| k.value.as_str()).collect();
+            if self.data.columns.len() != actual.len()
+                || self
+                    .data
+                    .columns
+                    .iter()
+                    .any(|k| !actual.contains(k.as_str()))
+            {
+                self.data.columns = actual.into_iter().map(str::to_owned).collect();
+                self.data.columns.sort_unstable();
+            }
+        }
+        let mut cells = Vec::with_capacity(self.data.columns.len());
+        for i in 0..self.data.columns.len() {
+            let value = row
+                .get::<BoltType>(&self.data.columns[i])
+                .map_err(query_error)?;
+            cells.push(self.value(&value)?);
+        }
         self.data.rows.push(cells);
         Ok(())
     }

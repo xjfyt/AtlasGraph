@@ -11,29 +11,93 @@ use lbug as engine;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::sync::mpsc;
+use tokio::sync::{oneshot, Mutex};
 
-type DatabaseSlot = Arc<Mutex<Option<Database>>>;
+type Job = Box<dyn FnOnce(&Connection<'_>) + Send>;
 
-fn slot(state: &AppState) -> DatabaseSlot {
-    #[cfg(feature = "lbug")]
-    {
-        state.lbug_db.clone()
-    }
-    #[cfg(feature = "kuzu")]
-    {
-        state.kuzu_db.clone()
+// Connection 借用 Database。让一个专用线程持有二者，避免自引用和 unsafe，
+// 并保留跨语句的图投影、事务与连接设置。每个已连接的本地库只有一个线程。
+pub(super) struct Session {
+    jobs: mpsc::Sender<Job>,
+    stopped: oneshot::Receiver<()>,
+}
+
+impl Session {
+    async fn close(self) -> Result<(), AppError> {
+        drop(self.jobs);
+        // 释放 C++ 的文件锁之后才允许调用方立即以只读等模式重新打开。
+        self.stopped.await.map_err(|_| worker_error())
     }
 }
 
-// C++ 驱动提供的是阻塞接口，在工作线程中打开数据库、执行查询，避免占用异步运行时。
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, AppError> + Send + 'static,
-) -> Result<T, AppError> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::SystemError(format!("数据库工作线程异常: {e}")))?
+fn slot(state: &AppState) -> &Mutex<Option<Session>> {
+    #[cfg(feature = "lbug")]
+    {
+        &state.lbug_db
+    }
+    #[cfg(feature = "kuzu")]
+    {
+        &state.kuzu_db
+    }
+}
+
+fn worker_error() -> AppError {
+    AppError::ConnectionError("本地数据库工作线程已退出，请重新连接".into())
+}
+
+fn open(
+    engine: &str,
+    path: &str,
+    read_only: bool,
+) -> Result<(Database, ConnectResponse), AppError> {
+    if path.is_empty() {
+        return Err(AppError::ConnectionError(format!(
+            "{engine} 数据库路径不能为空"
+        )));
+    }
+    let db_path = Path::new(path);
+    let auto_created = !db_path
+        .try_exists()
+        .map_err(|e| AppError::ConnectionError(e.to_string()))?;
+    if auto_created && read_only {
+        return Err(AppError::ConnectionError(
+            "只读路径不存在，请先用读写模式创建数据库".into(),
+        ));
+    }
+    if auto_created {
+        if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| AppError::SystemError(format!("创建数据库目录失败: {e}")))?;
+        }
+    }
+
+    let database = Database::new(path, SystemConfig::default().read_only(read_only))
+        .map_err(|e| AppError::ConnectionError(format!("{engine} 初始化失败: {e}")))?;
+    let action = if auto_created {
+        "已创建并连接到"
+    } else if read_only {
+        "已以只读模式连接到"
+    } else {
+        "已连接到"
+    };
+    Ok((
+        database,
+        ConnectResponse {
+            message: format!("{action} {engine}: {path}"),
+            read_only,
+            auto_created,
+        },
+    ))
+}
+
+fn verified_connection(database: &Database) -> Result<Connection<'_>, AppError> {
+    let conn = Connection::new(database)
+        .map_err(|e| AppError::ConnectionError(format!("初始化连接失败: {e}")))?;
+    // 对刚创建且尚未建表的空库，MATCH (n) 不能作为可靠的探活语句。
+    conn.query("RETURN 1")
+        .map_err(|e| AppError::ConnectionError(format!("连接验证失败: {e}")))?;
+    Ok(conn)
 }
 
 pub(super) async fn connect(
@@ -42,52 +106,54 @@ pub(super) async fn connect(
     path: Option<&str>,
     read_only: bool,
 ) -> Result<ConnectResponse, AppError> {
-    let path = path.unwrap_or_default().trim().to_string();
-    let db = slot(state);
-    blocking(move || {
-        if path.is_empty() {
-            return Err(AppError::ConnectionError(format!(
-                "{engine} 数据库路径不能为空"
-            )));
-        }
-        let db_path = Path::new(&path);
-        let auto_created = !db_path
-            .try_exists()
-            .map_err(|e| AppError::ConnectionError(e.to_string()))?;
-        if auto_created && read_only {
-            return Err(AppError::ConnectionError(
-                "只读路径不存在，请先用读写模式创建数据库".into(),
-            ));
-        }
-        if auto_created {
-            if let Some(parent) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| AppError::SystemError(format!("创建数据库目录失败: {e}")))?;
+    let path = path.unwrap_or_default().trim().to_owned();
+    let mut guard = slot(state).lock().await;
+    let (jobs, queue) = mpsc::channel::<Job>();
+    let (ready, started) = oneshot::channel();
+    let (done, stopped) = oneshot::channel();
+    std::thread::Builder::new()
+        .name(format!("atlas-{engine}"))
+        .spawn(move || {
+            let (database, response) = match open(engine, &path, read_only) {
+                Ok(opened) => opened,
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                    return;
+                }
+            };
+            let connection = match verified_connection(&database) {
+                Ok(conn) => conn,
+                Err(error) => {
+                    let _ = ready.send(Err(error));
+                    return;
+                }
+            };
+            if ready.send(Ok(response)).is_ok() {
+                for job in queue {
+                    job(&connection);
+                }
             }
-        }
-
-        let mut guard = db.blocking_lock();
-        let database = Database::new(&path, SystemConfig::default().read_only(read_only))
-            .map_err(|e| AppError::ConnectionError(format!("{engine} 初始化失败: {e}")))?;
-        // 对刚创建且尚未建表的空库，MATCH (n) 不能作为可靠的探活语句。
-        Connection::new(&database)
-            .and_then(|conn| conn.query("RETURN 1").map(|_| ()))
-            .map_err(|e| AppError::ConnectionError(format!("连接验证失败: {e}")))?;
-        *guard = Some(database);
-        let action = if auto_created {
-            "已创建并连接到"
-        } else if read_only {
-            "已以只读模式连接到"
-        } else {
-            "已连接到"
-        };
-        Ok(ConnectResponse {
-            message: format!("{action} {engine}: {path}"),
-            read_only,
-            auto_created,
+            drop(connection);
+            drop(database);
+            let _ = done.send(());
         })
-    })
-    .await
+        .map_err(|e| AppError::SystemError(format!("创建数据库工作线程失败: {e}")))?;
+    let response = started.await.map_err(|_| worker_error())??;
+    // 新连接验证失败时，原有会话仍然可用。
+    if let Some(old) = guard.take() {
+        // 旧线程异常退出后仍允许重新连接。当前线程已经完成探活。
+        let _ = old.close().await;
+    }
+    *guard = Some(Session { jobs, stopped });
+    Ok(response)
+}
+
+pub(super) async fn disconnect(state: &AppState) -> Result<(), AppError> {
+    let mut guard = slot(state).lock().await;
+    if let Some(session) = guard.take() {
+        session.close().await?;
+    }
+    Ok(())
 }
 
 fn query_error(e: impl std::fmt::Display) -> AppError {
@@ -98,17 +164,18 @@ async fn with_connection<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&Connection<'_>) -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
-    let db = slot(state);
-    blocking(move || {
-        let guard = db.blocking_lock();
-        let database = guard
-            .as_ref()
-            .ok_or_else(|| AppError::ConnectionError("本地库已断开".into()))?;
-        let conn = Connection::new(database)
-            .map_err(|e| AppError::ConnectionError(format!("初始化连接失败: {e}")))?;
-        f(&conn)
-    })
-    .await
+    let guard = slot(state).lock().await;
+    let session = guard
+        .as_ref()
+        .ok_or_else(|| AppError::ConnectionError("本地库已断开".into()))?;
+    let (reply, result) = oneshot::channel();
+    session
+        .jobs
+        .send(Box::new(move |conn| {
+            let _ = reply.send(f(conn));
+        }))
+        .map_err(|_| worker_error())?;
+    result.await.map_err(|_| worker_error())?
 }
 
 pub async fn execute(state: &AppState, cypher: &str) -> Result<GraphData, AppError> {

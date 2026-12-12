@@ -87,7 +87,7 @@ pub enum AppError {
 
 - `AppState` 中的连接实例使用 `Arc<Mutex<Option<T>>>` 保护
 - Neo4j 会话的业务库名与连接池一起加锁，切库时先验证再变更
-- 嵌入式引擎的阻塞操作放入 `spawn_blocking`，避免异步线程被 C++ 调用长时间占用
+- 嵌入式引擎通过 `embedded::with_connection` 在会话工作线程中执行查询，避免阻塞异步运行时。逐条查询共享连接，保留事务和图投影
 
 ### （5）Web 接口
 

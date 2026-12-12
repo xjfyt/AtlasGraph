@@ -13,6 +13,8 @@ src-tauri/src/
     ├── mod.rs        # Facade 门面 + AppState + 共享类型 + 通用工具
     ├── error.rs      # AppError 统一错误枚举
     ├── neo4j.rs      # Neo4j Bolt 协议驱动
+    ├── neo4j/projection.rs  # 识别显式 RETURN 的列名和顺序
+    ├── embedded.rs   # 本地库会话、查询、值转换与统计
     ├── lbug.rs       # Ladybug 嵌入式驱动
     └── kuzu.rs       # Kuzu 嵌入式入口
 ```
@@ -72,7 +74,9 @@ pub fn run() {
 
 ## 4、桌面端异步模型
 
-Tauri 命令使用 `async fn`。每个可用的数据库引擎对应 `AppState` 中的独立连接槽。Neo4j 的 `Session` 把连接池与业务库名放在一起，切库与执行语句使用同一把锁。Ladybug 和 Kuzu 的同步调用移至 `tokio::task::spawn_blocking`，工作线程在持有对应库锁时执行。
+Tauri 命令使用 `async fn`。每个可用的数据库引擎对应 `AppState` 中的独立连接槽。Neo4j 的 `Session` 把连接池与业务库名放在一起，切库与执行语句使用同一把锁。
+
+Ladybug 和 Kuzu 为打开的本地库保留专用线程。线程持有 `Database` 及借用它的 `Connection`，通过队列串行处理同步查询。命令使用 `oneshot` 异步等待结果，图投影等会话状态在两次调用间保持有效。断开时先关闭队列，工作线程依次释放连接和数据库，再通知命令返回。
 
 ## 5、Web 服务目录与接口
 

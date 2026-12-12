@@ -100,9 +100,9 @@ pub struct AppState {
     #[cfg(feature = "neo4j")]
     neo4j_graph: Arc<Mutex<Option<neo4j::Session>>>,
     #[cfg(feature = "lbug")]
-    pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
+    lbug_db: Arc<Mutex<Option<embedded::Session>>>,
     #[cfg(feature = "kuzu")]
-    pub kuzu_db: Arc<Mutex<Option<::kuzu::Database>>>,
+    kuzu_db: Arc<Mutex<Option<embedded::Session>>>,
 }
 
 impl AppState {
@@ -233,15 +233,9 @@ pub async fn disconnect(state: &AppState, db_type: &str) -> Result<String, AppEr
             *graph = None;
         }
         #[cfg(feature = "lbug")]
-        "lbug" => {
-            let mut db = state.lbug_db.lock().await;
-            *db = None;
-        }
+        "lbug" => embedded::disconnect(state).await?,
         #[cfg(feature = "kuzu")]
-        "kuzu" => {
-            let mut db = state.kuzu_db.lock().await;
-            *db = None;
-        }
+        "kuzu" => embedded::disconnect(state).await?,
         other => {
             return Err(AppError::InvalidOperation(format!(
                 "不支持的数据库类型: {}",

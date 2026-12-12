@@ -44,6 +44,28 @@ async fn neo4j_round_trip() {
         scalar.rows,
         [vec![json!(2), json!(null), json!("9007199254740993")]]
     );
+    for limit in [0, 1] {
+        let order = execute(
+            &state,
+            "neo4j",
+            &format!(
+                "CALL {{ RETURN 2 AS x }} RETURN DISTINCT [x, 1] AS z, \
+                 'a, RETURN' AS `名称,列`, x AS a ORDER BY a SKIP 0 LIMIT {limit};"
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(order.columns, ["z", "名称,列", "a"]);
+        assert_eq!(order.rows.len(), limit);
+        if limit == 1 {
+            assert_eq!(order.rows[0], [json!([2, 1]), json!("a, RETURN"), json!(2)]);
+        }
+    }
+    let implicit = execute(&state, "neo4j", "WITH 1 AS z, 2 AS a RETURN *")
+        .await
+        .unwrap();
+    assert_eq!(implicit.columns, ["a", "z"]);
+    assert_eq!(implicit.rows[0], [json!(2), json!(1)]);
     let batch = execute(
         &state,
         "neo4j",
@@ -92,9 +114,11 @@ async fn neo4j_round_trip() {
         .await
         .unwrap();
     assert!(after.nodes.is_empty() && after.rows.is_empty());
+    assert_eq!(after.columns, ["n"]);
     disconnect(&state, "neo4j").await.unwrap();
     assert!(execute(&state, "neo4j", "RETURN 1").await.is_err());
     let (created, reverse, updated, stats, remaining) = result.unwrap();
+    assert_eq!(created.columns, ["a", "r", "b"]);
     assert_eq!((created.nodes.len(), created.edges.len()), (2, 1));
     assert_eq!(reverse.edges[0].source, created.edges[0].source);
     assert_eq!(reverse.edges[0].target, created.edges[0].target);

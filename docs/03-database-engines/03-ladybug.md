@@ -48,6 +48,18 @@ RETURN p, r, c, id(r) AS atlas_rel_id
 
 概览使用 `CALL show_tables() RETURN name, type` 找到节点表和关系表，逐表统计。先建表、再写入、最后刷新概览，便于分辨“没有表”和“有表但没有记录”。
 
+### 在同一个连接中验证回滚
+
+沿用上面的测试库，在同一连接中逐条运行。第一次计数应为 1，回滚后应为 0。开始事务后，当前会话中的其他操作也可能进入该事务。请先完成提交或回滚，再继续操作画布或切换数据库。
+
+```cypher
+BEGIN TRANSACTION
+CREATE (n:Person {id:99, name:'temporary'})
+MATCH (n:Person {id:99}) RETURN count(*) AS total
+ROLLBACK
+MATCH (n:Person {id:99}) RETURN count(*) AS total
+```
+
 ## 5、文件占用
 
 打开同一个库时，应选择单个读写实例或多个只读实例。如果遇到 `Could not set lock on file`，先断开占用该库的连接，关闭其他读写程序后重试。请勿直接删除数据库文件或日志来解除占用。

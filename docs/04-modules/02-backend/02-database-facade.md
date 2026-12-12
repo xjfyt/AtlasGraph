@@ -96,7 +96,7 @@ pub struct ItemCount {
 }
 ```
 
-在桌面 Neo4j 驱动中，结果由返回行构建，列按列名排序，零行结果可能没有列名。嵌入式查询从驱动读取列名。手工合并多个查询后的前端视图可能只剩 `nodes` 和 `edges`，此时表格从图对象生成。
+桌面 Neo4j 驱动优先保留明确的 `RETURN` 列顺序和空结果列名。无法识别列名或列名与首行键集合不符时，按实际返回的列名排序。此时零行结果没有列名。详见 [Neo4j 查询结果](../../03-database-engines/02-neo4j.md)。嵌入式查询从驱动读取列名。手工合并多个查询后的前端视图可能只剩 `nodes` 和 `edges`，此时表格从图对象生成。
 
 ## 3、AppState
 
@@ -105,13 +105,13 @@ pub struct AppState {
     #[cfg(feature = "neo4j")]
     neo4j_graph: Arc<Mutex<Option<neo4j::Session>>>,
     #[cfg(feature = "lbug")]
-    pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
+    lbug_db: Arc<Mutex<Option<embedded::Session>>>,
     #[cfg(feature = "kuzu")]
-    pub kuzu_db: Arc<Mutex<Option<::kuzu::Database>>>,
+    kuzu_db: Arc<Mutex<Option<embedded::Session>>>,
 }
 ```
 
-`Session` 保存 `graph` 和 `database`。嵌入式数据库使用独立的槽，打开本地文件不会改写 Neo4j 的目标库。各引擎连接实例通过 `#[cfg(feature = "...")]` 条件编译，未启用的引擎不会占用内存。
+`neo4j::Session` 保存连接池和业务库名。`embedded::Session` 保存本地库工作线程的请求通道和关闭信号。打开本地文件不会改写 Neo4j 的目标库。各引擎连接实例通过 `#[cfg(feature = "...")]` 条件编译，未启用的引擎不会占用内存。
 
 ## 4、Facade 分派
 
@@ -136,7 +136,7 @@ pub struct AppState {
 
 `integer_value()` 将绝对值超过 `9,007,199,254,740,991` 的整数转换为十进制字符串。这样 JSON 交给 JavaScript 解析时不会发生隐式舍入。序列化结果中的 `null` 仍然是空值，不能当作字符串 `"null"` 或数字零。
 
-驱动从返回行和列名提取数据，不需要根据用户输入猜测 `RETURN` 别名。Neo4j 的结果流遇到错误时返回 `AppError::QueryError`，调用方不能把此前已经读取的部分记录视作成功响应。嵌入式引擎建立连接和执行语句的错误也会通过同一错误类型传回桌面端。
+Neo4j 的结果流遇到错误时返回 `AppError::QueryError`，调用方不能把此前已经读取的部分记录视作成功响应。嵌入式引擎建立连接和执行语句的错误也会通过同一错误类型传回桌面端。
 
 ---
 - 上一篇：[01-overview.md](./01-overview.md)

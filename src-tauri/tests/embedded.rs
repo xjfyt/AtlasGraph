@@ -59,6 +59,76 @@ async fn missing_read_only_database_creates_no_files() {
 }
 
 #[tokio::test]
+async fn projections_survive_queries_but_not_disconnect() {
+    let dir = TestDir::new();
+    let state = AppState::new();
+    let query = |cypher| execute(&state, ENGINE, cypher);
+    connect(&state, &dir.request(false)).await.unwrap();
+    for statement in [
+        "CREATE NODE TABLE Article(id INT64, title STRING, embedding FLOAT[2], PRIMARY KEY(id))",
+        "CREATE REL TABLE CITES(FROM Article TO Article)",
+        "CREATE (a:Article {id:1, title:'graph networks', embedding:[1.0, 0.0]}), (b:Article {id:2, title:'search', embedding:[0.0, 1.0]}), (a)-[:CITES]->(b)",
+        "CALL PROJECT_GRAPH('papers', ['Article'], ['CITES'])",
+    ] {
+        query(statement).await.unwrap();
+    }
+    let info = "CALL PROJECTED_GRAPH_INFO('papers') RETURN *";
+    assert_eq!(query(info).await.unwrap().rows.len(), 2);
+    // 打开另一个不存在的只读库失败，当前连接和它的会话状态仍应可用。
+    assert!(connect(&state, &TestDir::new().request(true))
+        .await
+        .is_err());
+    assert_eq!(query(info).await.unwrap().rows.len(), 2);
+
+    #[cfg(feature = "kuzu")]
+    {
+        let extensions = query("CALL SHOW_LOADED_EXTENSIONS() RETURN *")
+            .await
+            .unwrap();
+        for name in ["ALGO", "JSON", "FTS", "VECTOR"] {
+            assert!(extensions
+                .rows
+                .iter()
+                .any(|r| r[0] == name && r[1] == "STATIC LINK"));
+        }
+        let ranks = query("CALL PAGE_RANK('papers') RETURN node.id AS id, rank ORDER BY id")
+            .await
+            .unwrap()
+            .rows;
+        assert_eq!(ranks.len(), 2);
+        assert!(ranks[1][1].as_f64().unwrap() > ranks[0][1].as_f64().unwrap());
+        assert_eq!(
+            query("RETURN json_array_length('[1,2,3]') AS len")
+                .await
+                .unwrap()
+                .rows[0][0],
+            3
+        );
+        for (index, lookup) in [
+            ("CALL CREATE_FTS_INDEX('Article', 'fts', ['title'])",
+             "CALL QUERY_FTS_INDEX('Article', 'fts', 'graph') RETURN node.id AS id"),
+            ("CALL CREATE_VECTOR_INDEX('Article', 'vec', 'embedding')",
+             "CALL QUERY_VECTOR_INDEX('Article', 'vec', CAST([1.0, 0.0] AS FLOAT[2]), 1) RETURN node.id AS id"),
+        ] {
+            query(index).await.unwrap();
+            assert_eq!(query(lookup).await.unwrap().rows, [vec![json!(1)]]);
+        }
+    }
+
+    disconnect(&state, ENGINE).await.unwrap();
+    assert!(query(info).await.is_err());
+    // 断开返回时文件锁必须已经释放。数据仍在，投影只在之前的会话有效。
+    let fresh = AppState::new();
+    connect(&fresh, &dir.request(true)).await.unwrap();
+    assert!(execute(&fresh, ENGINE, info).await.is_err());
+    let remaining = execute(&fresh, ENGINE, "MATCH (n:Article) RETURN count(n)")
+        .await
+        .unwrap();
+    assert_eq!(remaining.rows[0][0], 2);
+    disconnect(&fresh, ENGINE).await.unwrap();
+}
+
+#[tokio::test]
 async fn embedded_round_trip() {
     let dir = TestDir::new();
     let state = AppState::new();
@@ -81,6 +151,14 @@ async fn embedded_round_trip() {
     }
     let stats = get_schema_stats(&state, ENGINE).await.unwrap();
     assert_eq!((stats.total_nodes, stats.total_edges), (2, 2));
+    query("BEGIN TRANSACTION").await.unwrap();
+    query("CREATE (n:Person {id:99, name:'temporary'})")
+        .await
+        .unwrap();
+    let count = "MATCH (n:Person) RETURN count(*) AS total";
+    assert_eq!(query(count).await.unwrap().rows[0][0], 2);
+    query("ROLLBACK").await.unwrap();
+    assert_eq!(query(count).await.unwrap().rows[0][0], 1);
     let result = query("MATCH (a)-[r]->(b) RETURN a, r, b, id(r) AS atlas_rel_id ORDER BY r.since")
         .await
         .unwrap();

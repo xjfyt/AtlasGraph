@@ -85,9 +85,9 @@ pub struct AppState {
     #[cfg(feature = "neo4j")]
     neo4j_graph: Arc<Mutex<Option<neo4j::Session>>>,
     #[cfg(feature = "lbug")]
-    pub lbug_db: Arc<Mutex<Option<::lbug::Database>>>,
+    lbug_db: Arc<Mutex<Option<embedded::Session>>>,
     #[cfg(feature = "kuzu")]
-    pub kuzu_db: Arc<Mutex<Option<::kuzu::Database>>>,
+    kuzu_db: Arc<Mutex<Option<embedded::Session>>>,
 }
 ```
 
